@@ -17,6 +17,7 @@
 #import "URSOutputScale.h"
 #import "XCBAtomService.h"
 #import "URSShapePath.h"
+#import "URSGrowBoxZone.h"
 #import "URSFrameMove.h"
 #import "URSLiveMiniatureController.h"
 
@@ -294,7 +295,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
             compositing = [manager compositingActive];
     }
     self.clientBorder = (int)URSClientBorderFor([self effectiveScaleFactor], compositing,
-                                                [URSThemeIntegration frameBorderWidth]);
+                                                [URSThemeIntegration frameBorderWidthAtScaleFactor:self.decorationScaleFactor]);
 }
 
 - (void) decorationScaleChanged
@@ -542,18 +543,37 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     rootVisual = nil;
 }
 
+/* The theme draws a grow box inside the client's bottom right corner; the
+ * handle has to cover it and the border around it, at the factor of this
+ * frame (the caller has set it).  A theme without one gets a square as wide
+ * as a scroll bar, over the scroll view corner. */
+- (NSRect)resizeHandleRect
+{
+    GSTheme *theme = [GSTheme theme];
+    BOOL hasGrowBox = [theme respondsToSelector:@selector(resizeZoneHasGrowBox)] &&
+                      [theme respondsToSelector:@selector(resizeZoneGrowBoxSize)] &&
+                      [theme resizeZoneHasGrowBox];
+    uint16_t size = URSGrowBoxZoneSize(hasGrowBox,
+                                       hasGrowBox ? [theme resizeZoneGrowBoxSize] : 0,
+                                       [NSScroller scrollerWidth]);
+    XCBRect frameRect = [self windowRect];
+
+    return URSGrowBoxZoneRect(NSMakeSize(frameRect.size.width, frameRect.size.height), size);
+}
+
 - (void)createResizeHandle
 {
-    // Get scrollbar width from current theme
-    CGFloat scrollerWidth = [NSScroller scrollerWidth];
-    uint16_t handleSize = (uint16_t)scrollerWidth;
+    NSRect handleRect = [self resizeHandleRect];
+    if (NSIsEmptyRect(handleRect)) {
+        return;
+    }
 
-    // Create a square at bottom-right matching scrollbar width
     xcb_window_t resizeHandleWindow = xcb_generate_id([connection connection]);
 
-    XCBRect frameRect = [self windowRect];
-    int16_t handleX = frameRect.size.width - handleSize;
-    int16_t handleY = frameRect.size.height - handleSize;
+    int16_t handleX = (int16_t)NSMinX(handleRect);
+    int16_t handleY = (int16_t)NSMinY(handleRect);
+    uint16_t handleWidth = (uint16_t)NSWidth(handleRect);
+    uint16_t handleHeight = (uint16_t)NSHeight(handleRect);
 
     // InputOnly window - invisible, just captures mouse events
     // Theme renders the grow box visual in the scroll view corner
@@ -572,7 +592,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
                       resizeHandleWindow,
                       window, // Parent is the frame
                       handleX, handleY,
-                      handleSize, handleSize,
+                      handleWidth, handleHeight,
                       0, // no border
                       XCB_WINDOW_CLASS_INPUT_ONLY,
                       XCB_COPY_FROM_PARENT,
@@ -718,19 +738,23 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
 {
     XCBWindow *resizeHandle = [self childWindowForKey:ResizeHandle];
     if (resizeHandle) {
-        // Get current scrollbar width from theme
-        CGFloat scrollerWidth = [NSScroller scrollerWidth];
-        uint16_t handleSize = (uint16_t)scrollerWidth;
+        NSRect handleRect = [self resizeHandleRect];
+        if (NSIsEmptyRect(handleRect)) {
+            return;
+        }
 
-        XCBRect frameRect = [self windowRect];
-        int16_t handleX = frameRect.size.width - handleSize;
-        int16_t handleY = frameRect.size.height - handleSize;
-
-        // Update position and ensure handle stays above siblings in one call
-        uint32_t values[3] = {handleX, handleY, XCB_STACK_MODE_ABOVE};
+        // Size too: the frame may have moved to a monitor of another factor.
+        // Position, size and stacking above the siblings in one call.
+        uint32_t values[5] = {(uint32_t)(int32_t)NSMinX(handleRect),
+                              (uint32_t)(int32_t)NSMinY(handleRect),
+                              (uint32_t)NSWidth(handleRect),
+                              (uint32_t)NSHeight(handleRect),
+                              XCB_STACK_MODE_ABOVE};
         xcb_configure_window([connection connection],
                            [resizeHandle window],
-                           XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_STACK_MODE,
+                           XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+                           XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT |
+                           XCB_CONFIG_WINDOW_STACK_MODE,
                            values);
     }
 }

@@ -2409,7 +2409,7 @@ static XCBConnection *sharedInstance;
     // The frame reads the same thing when it is built; a different answer here
     // would take the width of the theme's window frame out of the client.
     int cb = (int)URSClientBorderFor(cbScaleFactor, compositorActive,
-                                     [URSThemeIntegration frameBorderWidth]);
+                                     [URSThemeIntegration frameBorderWidthAtScaleFactor:decorationFactor]);
 
     // Determine if we should reposition the window.
     // When adopting pre-existing windows at startup, never reposition them.

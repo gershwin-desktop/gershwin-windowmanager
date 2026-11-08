@@ -12,6 +12,7 @@
 #import "XCBTitleBar.h"
 #import "GSThemeTitleBar.h"
 #import "URSWorkareaManager.h"
+#import "URSTitlebarButtonPress.h"
 
 @class URSCompositingManager;
 @class URSFocusManager;
@@ -42,8 +43,16 @@
 
 - (instancetype)initWithConnection:(XCBConnection *)connection;
 
+// The title bar button held down with the mouse.  A button acts when it
+// is released over it, like any button, so a press that was a mistake can be
+// taken back by moving off it before letting go.
+@property (strong, nonatomic) URSTitlebarButtonPress *buttonPress;
+
 // Button press handling (returns YES if the event was consumed)
 - (BOOL)handleTitlebarButtonPress:(xcb_button_press_event_t *)pressEvent;
+// While a title bar button is held: motion and release (YES if consumed)
+- (BOOL)handleButtonPressMotion:(xcb_motion_notify_event_t *)motionEvent;
+- (BOOL)handleTitlebarButtonRelease:(xcb_button_release_event_t *)releaseEvent;
 
 // Button hit detection
 - (GSThemeTitleBarButton)buttonAtPoint:(NSPoint)point

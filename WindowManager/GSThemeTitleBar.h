@@ -30,6 +30,17 @@ static inline GSThemeTitleBarButton GSThemeTitleBarButtonForIndex(NSInteger inde
     }
 }
 
+// The theme's number of a button (0 close, 1 mini, 2 zoom), -1 for none.
+static inline NSInteger GSThemeTitleBarButtonIndex(GSThemeTitleBarButton button)
+{
+    switch (button) {
+        case GSThemeTitleBarButtonClose: return 0;
+        case GSThemeTitleBarButtonMiniaturize: return 1;
+        case GSThemeTitleBarButtonZoom: return 2;
+        default: return -1;
+    }
+}
+
 @interface GSThemeTitleBar : XCBTitleBar
 
 // Override XCBTitleBar drawing methods to use GSTheme

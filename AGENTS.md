@@ -37,6 +37,8 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
 - Live miniature geometry: `gnustep-tests test-liveminiature` (headless).
 - Which window sizes may get a shadow: `gnustep-tests test-shadowsize` (headless).
 - Wobbly window model: `gnustep-tests test-wobbly` (headless).
+- Title bar button press tracking: `gnustep-tests test-titlebarpress` (headless).
+- Grow box drag zone geometry: `gnustep-tests test-growbox` (headless).
 - `test/` is a manual app (KillTest.app), not part of the automated suite.
 
 ## Branching

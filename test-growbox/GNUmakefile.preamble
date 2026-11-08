@@ -1,0 +1,5 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+ADDITIONAL_INCLUDE_DIRS += -I../WindowManager
+# The zone geometry is plain Foundation, built with ARC like the window manager
+growbox_OBJC_FILES += ../WindowManager/URSGrowBoxZone.m
+../WindowManager/URSGrowBoxZone.m_FILE_FLAGS += -fobjc-arc

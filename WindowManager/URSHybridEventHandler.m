@@ -1005,6 +1005,10 @@ static CGFloat WMLastScaleFactor = 1.0;
                                                              y:motionEvent->root_y];
         return;
     }
+    // A held title bar button owns the pointer until it is released.
+    if ([self.titlebarController handleButtonPressMotion:motionEvent]) {
+        return;
+    }
     [connection handleMotionNotify:motionEvent];
     [self.titlebarController handleResizeDuringMotion:motionEvent];
     [self attachedWindowsFollowMotion:motionEvent];
@@ -1337,6 +1341,11 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
                                                         clickCount:1
                                                           pressure:0];
                 [NSApp postEvent:syntheticUp atStart:YES];
+                break;
+            }
+
+            // The release of a held title bar button performs it (or not).
+            if ([self.titlebarController handleTitlebarButtonRelease:releaseEvent]) {
                 break;
             }
 

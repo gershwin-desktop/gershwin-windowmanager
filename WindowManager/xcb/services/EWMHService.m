@@ -757,7 +757,7 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
     // A theme with its own window frame (Aaron's Platinum border) sets the
     // inset, and the client must know about it.
     URSFrameExtents e = URSFrameExtentsFor(titleHeight, sf, compositorActive,
-                                           [URSThemeIntegration frameBorderWidth]);
+                                           [URSThemeIntegration frameBorderWidthAtScaleFactor:frameFactor]);
     uint32_t extents[4] = { e.left, e.right, e.top, e.bottom };
 
     [self changePropertiesForWindow:aWindow

@@ -30,6 +30,8 @@ $(APP_NAME)_OBJC_FILES = \
 		URSPointerCursor.m \
 		URSDisplayController.m \
 		URSTitlebarController.m \
+		URSTitlebarButtonPress.m \
+		URSGrowBoxZone.m \
 		URSSnappingMenuController.m \
 		URSCompositingManager.m \
 		URSAttentionHopEffect.m \

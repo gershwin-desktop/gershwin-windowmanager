@@ -88,6 +88,12 @@
 + (void)setHoveredTitlebar:(xcb_window_t)titlebarId buttonIndex:(NSInteger)buttonIdx;
 + (void)clearHoverState;
 
+// The widget held down with the mouse (URSTitlebarController), drawn pressed
+// while the pointer is inside it; -1 when the pointer is outside or nothing
+// is held.
++ (void)setPressedTitlebar:(xcb_window_t)titlebarId buttonIndex:(NSInteger)buttonIdx;
++ (void)clearPressedState;
+
 // Buttons a frame's titlebar shows, as an NSWindow style mask
 + (NSUInteger)buttonStyleMaskForFrame:(XCBFrame *)frame;
 
@@ -127,6 +133,9 @@
 
 // Width of the window border the theme draws around the client, 0 for none
 + (CGFloat)frameBorderWidth;
+// The same at the factor of one frame's monitor (0: the global factor), for
+// a theme whose border follows the factor (George).
++ (CGFloat)frameBorderWidthAtScaleFactor:(CGFloat)factor;
 // Paint that border on the frame window, and repaint it with the state last
 // painted (after the frame was cleared, e.g. on expose or resize)
 + (void)paintFrameBorder:(XCBFrame *)frame active:(BOOL)active;

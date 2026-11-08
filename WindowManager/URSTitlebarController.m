@@ -23,6 +23,7 @@ static const NSTimeInterval URSZoomAnimationDuration = 0.22;
     if (!self) return nil;
 
     _connection = aConnection;
+    _buttonPress = [[URSTitlebarButtonPress alloc] init];
 
     // Wake the spinner engine when any frame's hidden/shown content starts
     // changing after being idle (see XCBFrame -noteContentChanged).
@@ -236,6 +237,117 @@ static const NSTimeInterval URSZoomAnimationDuration = 0.22;
             return NO;
         }
 
+        // The wheel over a button does not press it.
+        if (pressEvent->detail > 3) {
+            return YES;
+        }
+        // A second mouse button while one is held changes nothing.
+        if (![self.buttonPress beginOnTitlebar:[titlebar window]
+                                        button:GSThemeTitleBarButtonIndex(button)
+                                   mouseButton:pressEvent->detail]) {
+            return YES;
+        }
+        // The pointer may leave the title bar while the button is held; the
+        // grab keeps its motion and the release coming here.
+        [titlebar grabPointer];
+        self.connection.dragState = NO;
+        self.connection.resizeState = NO;
+        [self showButtonPressOnTitlebar:titlebar];
+        return YES;
+
+    } @catch (NSException *exception) {
+        NSLog(@"Exception handling titlebar button press: %@", exception.reason);
+        return NO;
+    }
+}
+
+- (void)showButtonPressOnTitlebar:(XCBTitleBar *)titlebar
+{
+    xcb_window_t titlebarId = [titlebar window];
+    NSInteger pressed = [self.buttonPress pressedButtonForTitlebar:titlebarId];
+
+    // Outside the held button nothing on this title bar looks hovered either:
+    // the pointer is only where it is because the button is still down.
+    [URSThemeIntegration setPressedTitlebar:titlebarId buttonIndex:pressed];
+    [URSThemeIntegration setHoveredTitlebar:titlebarId buttonIndex:pressed];
+    [self redrawTitlebar:titlebar inFrame:(XCBFrame *)[titlebar parentWindow]];
+}
+
+// The button under a point in a title bar's own coordinates, -1 for none.
+- (NSInteger)buttonIndexAtX:(int16_t)x y:(int16_t)y onTitlebar:(XCBTitleBar *)titlebar
+{
+    return GSThemeTitleBarButtonIndex([self buttonAtPoint:NSMakePoint(x, y)
+                                              forTitlebar:titlebar]);
+}
+
+- (XCBTitleBar *)pressedTitlebar
+{
+    XCBWindow *window = [self.connection windowForXCBId:[self.buttonPress titlebar]];
+
+    if (![window isKindOfClass:[XCBTitleBar class]] ||
+        ![[window parentWindow] isKindOfClass:[XCBFrame class]]) {
+        return nil;
+    }
+    return (XCBTitleBar *)window;
+}
+
+- (BOOL)handleButtonPressMotion:(xcb_motion_notify_event_t *)motionEvent
+{
+    if (![self.buttonPress tracking]) {
+        return NO;
+    }
+    XCBTitleBar *titlebar = [self pressedTitlebar];
+    if (!titlebar) {
+        [self.buttonPress cancel];
+        [URSThemeIntegration clearPressedState];
+        return YES;
+    }
+    // The grab is on the title bar, so its own coordinates come with the
+    // event; anywhere else counts as outside.
+    NSInteger under = (motionEvent->event == [titlebar window])
+        ? [self buttonIndexAtX:motionEvent->event_x y:motionEvent->event_y onTitlebar:titlebar]
+        : -1;
+    if ([self.buttonPress pointerOverButton:under]) {
+        [self showButtonPressOnTitlebar:titlebar];
+    }
+    return YES;
+}
+
+- (BOOL)handleTitlebarButtonRelease:(xcb_button_release_event_t *)releaseEvent
+{
+    if (![self.buttonPress tracking]) {
+        return NO;
+    }
+    XCBTitleBar *titlebar = [self pressedTitlebar];
+    NSInteger under = -1;
+    if (titlebar && releaseEvent->event == [titlebar window]) {
+        under = [self buttonIndexAtX:releaseEvent->event_x
+                                   y:releaseEvent->event_y
+                          onTitlebar:titlebar];
+    }
+    NSInteger perform = [self.buttonPress releaseOverButton:under
+                                                mouseButton:releaseEvent->detail];
+    if ([self.buttonPress tracking]) {
+        // Another mouse button came up; the held one still decides.
+        return YES;
+    }
+    [URSThemeIntegration clearPressedState];
+    if (!titlebar) {
+        return YES;
+    }
+    [titlebar ungrabPointer];
+    [URSThemeIntegration setHoveredTitlebar:[titlebar window] buttonIndex:under];
+    [self redrawTitlebar:titlebar inFrame:(XCBFrame *)[titlebar parentWindow]];
+    if (perform >= 0) {
+        [self performButton:GSThemeTitleBarButtonForIndex(perform) onTitlebar:titlebar];
+    }
+    return YES;
+}
+
+- (void)performButton:(GSThemeTitleBarButton)button onTitlebar:(XCBTitleBar *)titlebar
+{
+    @try {
+        XCBFrame *frame = (XCBFrame *)[titlebar parentWindow];
         XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
 
         switch (button) {
@@ -256,20 +368,17 @@ static const NSTimeInterval URSZoomAnimationDuration = 0.22;
                 break;
 
             default:
-                return NO;
+                return;
         }
 
         // Clean up grab/drag state
-        [titlebar ungrabPointer];
         self.connection.dragState = NO;
         self.connection.resizeState = NO;
 
         [self.connection flush];
-        return YES;
 
     } @catch (NSException *exception) {
-        NSLog(@"Exception handling titlebar button press: %@", exception.reason);
-        return NO;
+        NSLog(@"Exception performing titlebar button: %@", exception.reason);
     }
 }
 

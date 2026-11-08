@@ -41,6 +41,10 @@
 // Implemented by themes that draw and lay out their own titlebar buttons (Eau)
 @interface GSTheme (URSThemeTitlebarButtons)
 - (BOOL)drawsTitlebarButtons;
+// YES: a held button may be drawn with GSThemeSelectedState (George).  A
+// theme that only tells GSThemeHighlightedState from the rest (Eau) would
+// draw a held button as if the pointer had left it, so it gets that state.
+- (BOOL)drawsPressedTitlebarButtons;
 - (NSRect)titlebarButtonRectForButton:(NSInteger)button
                         titlebarWidth:(CGFloat)width
                             styleMask:(NSUInteger)styleMask;
@@ -95,6 +99,10 @@ static NSMutableSet *fixedSizeWindows = nil;
 // Hover state tracking for titlebar buttons
 static xcb_window_t hoveredTitlebarWindow = 0;
 static NSInteger hoveredButtonIndex = -1;  // -1=none, 0=close, 1=mini, 2=zoom
+
+// The button held down with the mouse while the pointer is inside it
+static xcb_window_t pressedTitlebarWindow = 0;
+static NSInteger pressedButtonIndex = -1;
 
 /* The state -drawWindowBorder:...state: and -drawTitleBarRect:...state: take is
  * an input state (NSGraphicsContext.h: GSTitleBarKey, GSTitleBarNormal,
@@ -279,6 +287,16 @@ static CGFloat FactorOfDecoration(XCBWindow *window) {
     hoveredButtonIndex = -1;
 }
 
++ (void)setPressedTitlebar:(xcb_window_t)titlebarId buttonIndex:(NSInteger)buttonIdx {
+    pressedTitlebarWindow = titlebarId;
+    pressedButtonIndex = buttonIdx;
+}
+
++ (void)clearPressedState {
+    pressedTitlebarWindow = 0;
+    pressedButtonIndex = -1;
+}
+
 + (BOOL)themeDrawsTitlebarButtons {
     GSTheme *theme = [self currentTheme];
     return [theme respondsToSelector:@selector(drawsTitlebarButtons)] &&
@@ -303,6 +321,13 @@ static CGFloat FactorOfDecoration(XCBWindow *window) {
         return 0.0;
     }
     return [theme windowFrameBorderWidth];
+}
+
++ (CGFloat)frameBorderWidthAtScaleFactor:(CGFloat)factor {
+    CGFloat previous = [self beginDecorationScale:factor];
+    CGFloat border = [self frameBorderWidth];
+    [self endDecorationScale:previous];
+    return border;
 }
 
 static NSMutableDictionary *frameBorders = nil;
@@ -1969,20 +1994,26 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
 
         if ([self themeDrawsTitlebarButtons]) {
             // The theme already drew its buttons in drawtitleRect; redraw the
-            // hovered one in its highlighted state.
-            if (hoverIdx >= 0 && hoverIdx <= 2) {
+            // hovered or held one in its highlighted or pressed state.
+            NSInteger pressedIdx = (titlebarId == pressedTitlebarWindow) ? pressedButtonIndex : -1;
+            NSInteger stateIdx = pressedIdx >= 0 ? pressedIdx : hoverIdx;
+            if (stateIdx >= 0 && stateIdx <= 2) {
                 SEL hoverSelectors[] = {
                     @selector(drawCloseButtonInRect:state:active:),
                     @selector(drawMinimizeButtonInRect:state:active:),
                     @selector(drawMaximizeButtonInRect:state:active:)
                 };
-                SEL sel = hoverSelectors[hoverIdx];
-                NSRect r = [self themeButtonRect:hoverIdx
+                SEL sel = hoverSelectors[stateIdx];
+                NSRect r = [self themeButtonRect:stateIdx
                                     titlebarSize:titlebarSize
                                        styleMask:styleMask];
 
                 if (!NSIsEmptyRect(r) && [theme respondsToSelector:sel]) {
-                    GSThemeControlState hState = GSThemeHighlightedState;
+                    BOOL showsPressed = pressedIdx >= 0 &&
+                        [theme respondsToSelector:@selector(drawsPressedTitlebarButtons)] &&
+                        [theme drawsPressedTitlebarButtons];
+                    GSThemeControlState hState = showsPressed ? GSThemeSelectedState
+                                                              : GSThemeHighlightedState;
                     NSInvocation *inv = [NSInvocation invocationWithMethodSignature:[theme methodSignatureForSelector:sel]];
                     [inv setSelector:sel];
                     [inv setTarget:theme];

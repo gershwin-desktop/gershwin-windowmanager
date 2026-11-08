@@ -143,6 +143,22 @@ state, through whichever of these the theme answers:
 `GSThemeHighlightedState` while hovered, and `active` is the focus state of the
 window. A theme with no hover look can ignore `state` and draw the same thing.
 
+A button acts when the mouse button is released over it, not when it is
+pressed. While it is held the window manager tracks the pointer: inside the
+button it is drawn held, dragged out it is drawn as it is at rest (neither
+held nor hovered), back in held again; released outside, nothing happens. How
+a held button is drawn depends on the theme:
+
+```objc
+- (BOOL)drawsPressedTitlebarButtons;
+```
+
+`YES` (George) means the theme has a pressed look and the held button is
+passed `GSThemeSelectedState`. Without it, or with `NO` (Eau), the held button
+is passed `GSThemeHighlightedState`, the state it had under the pointer before
+the press, so a theme that only tells hovered from not hovered keeps drawing
+it hovered instead of losing that look while the button is down.
+
 ## The window border
 
 A theme that wants a border of its own around the client answers:
@@ -188,6 +204,27 @@ when the window is unregistered.
 
 Borders are painted opaque: the frame is an ARGB window while a compositor
 runs, and a colour with alpha would composite away.
+
+## The grow box
+
+The grow box is not part of the frame: the theme draws it inside the
+application's window, over the corner where the scroll bars end (Eau with
+`EauGrowBoxView`, George with `GeorgeGrowBoxView`), because the frame around
+the client is too thin to hold it and cannot paint over the client. The
+window manager only lays an input-only drag zone over that corner, which
+resizes the window like the bottom right corner does. A theme that has one
+says how big the zone has to be, in pixels from the frame's bottom right
+corner, at the factor of the frame's monitor:
+
+```objc
+- (BOOL)resizeZoneHasGrowBox;
+- (CGFloat)resizeZoneGrowBoxSize;   // the box plus the border around it
+```
+
+With resize zones of its own (`resizeZoneCornerSize`, Eau) the grow box zone
+replaces the bottom right corner zone. Without them (George) it sizes the
+single bottom right resize handle the window manager otherwise makes as wide
+as a scroll bar. A theme that answers neither keeps that handle as it was.
 
 ## Writing a theme against this
 
