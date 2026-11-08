@@ -47,6 +47,7 @@ WM_COLLABORATORS = \
 	../WindowManager/URSShadowOverrides.m \
 	../WindowManager/URSTitlebarRegistry.m \
 	../WindowManager/URSFramePacer.m \
+	../WindowManager/URSDamagePolicy.m \
 	../WindowManager/URSFlowLayout.m \
 	../WindowManager/URSWindowFlowController.m \
 	../WindowManager/URSUtilityRestackOrder.m \

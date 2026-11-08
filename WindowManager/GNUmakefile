@@ -84,6 +84,7 @@ $(APP_NAME)_OBJC_FILES = \
 		URSUtilityRestackOrder.m \
 		URSConfigureRequestPolicy.m \
 		URSFramePacer.m \
+		URSDamagePolicy.m \
 		URSTitlebarRegistry.m \
 		URSProjection.m \
 		URSFlipGeometry.m \

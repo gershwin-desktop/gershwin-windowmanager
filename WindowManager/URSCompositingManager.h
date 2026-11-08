@@ -39,6 +39,7 @@ typedef void (^dispatch_block_t)(void);
 
 // Window management for compositing
 - (void)registerWindow:(xcb_window_t)window;
+- (void)prepareWindowForMapRequest:(xcb_window_t)window;
 // destroyed: the server has already destroyed the window (DestroyNotify).
 - (void)unregisterWindow:(xcb_window_t)window destroyed:(BOOL)destroyed;
 - (void)updateWindow:(xcb_window_t)window;

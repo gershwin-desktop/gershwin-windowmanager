@@ -20,6 +20,7 @@
 #import "URSProfiler.h"
 #import "URSHoldLastFrameEffect.h"
 #import "URSFlipSideGeometry.h"
+#import "URSDamagePolicy.h"
 #import "URSLiveMiniatureLayout.h"
 #import "XCBScreen.h"
 #import <xcb/xcb.h>
@@ -1567,6 +1568,21 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     cw.redirected = YES;
     cw.overrideRedirect = attr->override_redirect;
 
+    // The parent is read before the bypass state is applied: whether the
+    // window gets its Damage object now depends on it being a top-level.
+    xcb_query_tree_cookie_t tree_cookie = xcb_query_tree(conn, windowId);
+    xcb_generic_error_t *treeError = NULL;
+    xcb_query_tree_reply_t *tree_reply = xcb_query_tree_reply(conn, tree_cookie, &treeError);
+    if (treeError) {
+        free(treeError);
+    }
+    if (tree_reply) {
+        cw.parentWindowId = tree_reply->parent;
+        free(tree_reply);
+    } else {
+        cw.parentWindowId = XCB_NONE;
+    }
+
     // Register early so updateBypassCompositorForWindow: can resolve this
     // window (it is also re-applied later when the property changes).
     self.cwindows[@(windowId)] = cw;
@@ -1579,18 +1595,6 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     // compositor's per-damage repaint path.
     [self updateBypassCompositorForWindow:windowId];
 
-    // Track parent and compute absolute position in root coordinates
-    xcb_query_tree_cookie_t tree_cookie = xcb_query_tree(conn, windowId);
-    xcb_generic_error_t *treeError = NULL;
-    xcb_query_tree_reply_t *tree_reply = xcb_query_tree_reply(conn, tree_cookie, &treeError);
-    if (treeError)
-        free(treeError);
-    if (tree_reply) {
-        cw.parentWindowId = tree_reply->parent;
-        free(tree_reply);
-    } else {
-        cw.parentWindowId = XCB_NONE;
-    }
     [self updateAbsolutePositionForWindow:cw];
 
     // Content-activity detection: a dedicated Damage object on the managed
@@ -1682,14 +1686,8 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         // redirected by the root's REDIRECT_MANUAL, so this path is only for
         // a runtime property change away from bypass.
         cw.redirected = YES;
-        if (cw.damage == XCB_NONE) {
-            cw.damage = xcb_generate_id(conn);
-            // NON_EMPTY sends one DamageNotify on empty->non-empty transition.
-            // repairWindow: drains (re-arms) after each repaint, so we get
-            // exactly one event per content change cycle instead of one per
-            // pixel update -- critical for CPU at idle with busy terminals.
-            xcb_damage_create(conn, cw.damage, windowId,
-                              XCB_DAMAGE_REPORT_LEVEL_NON_EMPTY);
+        if ([self needsDamageObject:cw]) {
+            [self createDamageForWindow:cw];
         }
         xcb_composite_redirect_window(conn, windowId,
                                       XCB_COMPOSITE_REDIRECT_MANUAL);
@@ -1698,11 +1696,55 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         // No bypass-state change: make sure a redirected window still has its
         // damage object (this is the common addWindow case where the property
         // is absent).  Without it the compositor would never repaint content.
-        if (cw.redirected && cw.damage == XCB_NONE) {
-            cw.damage = xcb_generate_id(conn);
-            xcb_damage_create(conn, cw.damage, windowId,
-                              XCB_DAMAGE_REPORT_LEVEL_NON_EMPTY);
+        if (cw.redirected && [self needsDamageObject:cw]) {
+            [self createDamageForWindow:cw];
         }
+    }
+}
+
+- (BOOL)needsDamageObject:(URSCompositeWindow *)cw
+{
+    const xcb_setup_t *setup = xcb_get_setup([self.connection connection]);
+    URSDamageCandidate candidate;
+    candidate.viewable = cw.viewable;
+    candidate.overrideRedirect = cw.overrideRedirect;
+    candidate.createdByWindowManager =
+        (cw.windowId & ~setup->resource_id_mask) == setup->resource_id_base;
+    candidate.childOfRoot = (cw.parentWindowId == self.rootWindow);
+    return URSWindowNeedsDamageObject(candidate);
+}
+
+- (void)createDamageForWindow:(URSCompositeWindow *)cw
+{
+    if (cw.damage != XCB_NONE) {
+        return;
+    }
+    xcb_connection_t *conn = [self.connection connection];
+    cw.damage = xcb_generate_id(conn);
+    // NON_EMPTY sends one DamageNotify on empty->non-empty transition.
+    // repairWindow: drains (re-arms) after each repaint, so we get
+    // exactly one event per content change cycle instead of one per
+    // pixel update -- critical for CPU at idle with busy terminals.
+    xcb_damage_create(conn, cw.damage, cw.windowId,
+                      XCB_DAMAGE_REPORT_LEVEL_NON_EMPTY);
+}
+
+// Sent before the window manager maps the window, so the server registers
+// the Damage object ahead of the map and of every draw that follows it; made
+// after the MapNotify it would miss the client's first frame, and the
+// first-content gate would hold the window back until its timeout.
+- (void)prepareWindowForMapRequest:(xcb_window_t)windowId
+{
+    if (!self.compositingActive) {
+        return;
+    }
+    URSCompositeWindow *cw = [self findCWindow:windowId];
+    if (!cw) {
+        [self addWindow:windowId];
+        cw = [self findCWindow:windowId];
+    }
+    if (cw && cw.redirected) {
+        [self createDamageForWindow:cw];
     }
 }
 
@@ -2497,6 +2539,9 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
           self.stackingOrderDirty = YES;
           return;
         }
+        // Only reached without a Damage object by a window that turned
+        // override-redirect after it was tracked; late is better than never.
+        [self createDamageForWindow:cw];
 
         cw.damaged = NO;
         if (!cw.closeAnimating) {
@@ -2582,6 +2627,12 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         cw.pictureValid = NO;
         cw.needsPictureCreation = YES;
         [self freeWindowData:cw delete:NO];
+        if (!cw.closeAnimating && cw.damage != XCB_NONE && ![self needsDamageObject:cw]) {
+            // A withdrawn client window comes back through a MapRequest,
+            // which creates the object again.
+            xcb_damage_destroy([self.connection connection], cw.damage);
+            cw.damage = XCB_NONE;
+        }
     }
 
     // Unmapping leaves the stacking order as it was; paintAll: skips windows

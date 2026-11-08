@@ -1383,6 +1383,9 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
         }
         case XCB_MAP_REQUEST: {
             xcb_map_request_event_t *mapRequestEvent = (xcb_map_request_event_t *)event;
+            if (self.compositingManager && [self.compositingManager compositingActive]) {
+                [self.compositingManager prepareWindowForMapRequest:mapRequestEvent->window];
+            }
 
             URSAttachmentController *attaching = nil;
             for (URSAttachmentController *attachments in self.attachmentControllers) {
