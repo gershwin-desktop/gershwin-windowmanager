@@ -17,6 +17,7 @@
 #import "URSOutputScale.h"
 #import "XCBAtomService.h"
 #import "URSShapePath.h"
+#import "URSShapePathCompositing.h"
 #import "URSGrowBoxZone.h"
 #import "URSFrameMove.h"
 #import "URSLiveMiniatureController.h"
@@ -43,13 +44,9 @@
 
 // Informal protocol for theme-driven resize zones
 // Themes implementing these methods enable the resize zone protocol
-// What the frame asks of the compositor, which it finds by name
-@protocol URSShapePathCompositing <NSObject>
-- (BOOL)compositingActive;
-- (void)setShapePath:(URSShapePath *)path
-       clientOriginX:(int16_t)x
-                   y:(int16_t)y
-           forWindow:(xcb_window_t)windowId;
+
+@interface XCBConnection (ShapePathOfWindow)
+- (URSShapePath *)shapePathOfWindow:(XCBWindow *)window;
 @end
 
 @interface XCBFrame ()
@@ -1106,20 +1103,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
 
 - (URSShapePath *)readShapePathOfClient:(XCBWindow *)client
 {
-    xcb_connection_t *conn = [connection connection];
-    xcb_atom_t atom = [[XCBAtomService sharedInstanceWithConnection:connection]
-                          cacheAtom:@"_WM_SHAPE_PATH"];
-    xcb_get_property_reply_t *reply =
-        xcb_get_property_reply(conn,
-            xcb_get_property(conn, 0, [client window], atom, XCB_ATOM_INTEGER, 0, 65536),
-            NULL);
-    URSShapePath *path = nil;
-    if (reply && reply->type == XCB_ATOM_INTEGER && reply->format == 32) {
-        path = [URSShapePath shapePathWithValues:(const int32_t *)xcb_get_property_value(reply)
-                                           count:(NSUInteger)xcb_get_property_value_length(reply) / 4];
-    }
-    free(reply);
-    return path;
+    return [connection shapePathOfWindow:client];
 }
 
 - (id<URSShapePathCompositing>)activeCompositor

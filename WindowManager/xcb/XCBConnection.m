@@ -25,6 +25,8 @@
 #import "URSOutputScale.h"
 #import "URSUtilityRestackOrder.h"
 #import "URSWindowOutline.h"
+#import "URSShapePath.h"
+#import "URSShapePathCompositing.h"
 #import "URSLiveMiniatureController.h"
 #import <GNUstepGUI/GSTheme.h>
 #import <AppKit/NSColor.h>
@@ -2238,6 +2240,7 @@ static XCBConnection *sharedInstance;
                 
                 // Grab button on undecorated window so we can track focus changes
                 // This is needed for _NET_ACTIVE_WINDOW to be updated when clicking
+                [self applyShapePathOfUnframedWindow:window];
                 [window grabButton];
                 //NSLog(@"[MapRequest] Grabbed button on undecorated window %u for focus tracking", [window window]);
 
@@ -3990,6 +3993,11 @@ static XCBConnection *sharedInstance;
             [(XCBFrame *)parent clientShapePathChanged];
             [self flush];
         }
+        else if (![window decorated] && ![window isKindOfClass:[XCBFrame class]])
+        {
+            [self applyShapePathOfUnframedWindow:window];
+            [self flush];
+        }
     }
 
     EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self];
@@ -4740,6 +4748,46 @@ static XCBConnection *sharedInstance;
     parent = nil;
 }
 
+// The outline a window asked for with _WM_SHAPE_PATH, nil when it has none
+- (URSShapePath *)shapePathOfWindow:(XCBWindow *)window
+{
+    xcb_atom_t atom = [[XCBAtomService sharedInstanceWithConnection:self]
+                          cacheAtom:@"_WM_SHAPE_PATH"];
+    xcb_get_property_reply_t *reply =
+        xcb_get_property_reply(connection,
+            xcb_get_property(connection, 0, [window window], atom, XCB_ATOM_INTEGER, 0, 65536),
+            NULL);
+    URSShapePath *path = nil;
+    if (reply && reply->type == XCB_ATOM_INTEGER && reply->format == 32) {
+        path = [URSShapePath shapePathWithValues:(const int32_t *)xcb_get_property_value(reply)
+                                           count:(NSUInteger)xcb_get_property_value_length(reply) / 4];
+    }
+    free(reply);
+    return path;
+}
+
+- (id<URSShapePathCompositing>)shapePathCompositor
+{
+    Class compositorClass = NSClassFromString(@"URSCompositingManager");
+    if (![compositorClass respondsToSelector:@selector(sharedManager)]) {
+        return nil;
+    }
+    id<URSShapePathCompositing> manager = [compositorClass performSelector:@selector(sharedManager)];
+    return [manager compositingActive] ? manager : nil;
+}
+
+// A window that has no frame (a notification, a popup) gets no outline from
+// a frame, so the compositor is given its outline directly: it then cuts the
+// window's corners with an antialiased edge and casts a shadow along them,
+// instead of painting and shadowing the whole rectangle.
+- (void)applyShapePathOfUnframedWindow:(XCBWindow *)window
+{
+    [[self shapePathCompositor] setShapePath:[self shapePathOfWindow:window]
+                               clientOriginX:0
+                                           y:0
+                                   forWindow:[window window]];
+}
+
 - (void)handleDestroyNotify:(xcb_destroy_notify_event_t *)anEvent
 {
     /* case to handle:
@@ -4753,6 +4801,9 @@ static XCBConnection *sharedInstance;
     XCBFrame *frameWindow = nil;
     XCBTitleBar *titleBarWindow = nil;
     XCBWindow *clientWindow = nil;
+
+    /* The compositor keys outlines by window id, and X reuses ids. */
+    [[self shapePathCompositor] setShapePath:nil clientOriginX:0 y:0 forWindow:anEvent->window];
 
     if ([window isKindOfClass:[XCBFrame class]])
     {
