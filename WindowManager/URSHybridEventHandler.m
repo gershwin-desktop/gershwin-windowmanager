@@ -12,6 +12,7 @@
 #import "URSHybridEventHandler.h"
 #import "URSCommandLine.h"
 #import "URSDrawerController.h"
+#import "URSPopoverController.h"
 #import "URSDisplayController.h"
 #import <unistd.h>
 #import <fcntl.h>
@@ -278,6 +279,7 @@ static CGFloat WMLastScaleFactor = 1.0;
     connection.closeRequestRouter = self;
     self.attachmentControllers = @[ self.sheetController,
                                     [[URSDrawerController alloc] initWithConnection:connection],
+                                    [[URSPopoverController alloc] initWithConnection:connection],
                                     self.flipSideController ];
     self.snappingMenuController.flipSideController = self.flipSideController;
     self.flipSideController.framer = self;

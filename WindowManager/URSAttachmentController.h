@@ -159,5 +159,15 @@
 - (void)releaseAttachedWindow:(xcb_window_t)window;
 // YES when the window carries this controller's role but names no parent.
 - (BOOL)carriesRoleWithoutParent:(xcb_window_t)window;
+// The parent's frame and client window and the attached window's own
+// rect, root pixels, y down; NO when the parent is not shown.
+- (BOOL)getParentFrame:(NSRect *)parentFrame
+         parentContent:(NSRect *)parentContent
+            windowRect:(NSRect *)windowRect
+             forWindow:(xcb_window_t)window
+                parent:(xcb_window_t)parent;
+// Reads the window's _WM_SHAPE_PATH again and gives it to the compositor
+// (a popover whose arrow moved).
+- (void)applyOutlineOfWindow:(xcb_window_t)window;
 
 @end

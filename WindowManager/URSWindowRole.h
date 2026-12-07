@@ -14,6 +14,8 @@
 extern NSString * const URSWindowRolePropertyName;
 extern NSString * const URSWindowRoleSheet;
 extern NSString * const URSWindowRoleDrawer;
+// A popover (NSPopover): moves with its parent keeping its offset, above it.
+extern NSString * const URSWindowRolePopover;
 // A terminal shown on the back of a turned window (URSFlipSideController).
 extern NSString * const URSWindowRoleFlipSide;
 

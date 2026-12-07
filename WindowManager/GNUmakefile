@@ -56,6 +56,7 @@ $(APP_NAME)_OBJC_FILES = \
 		URSAttachmentController.m \
 		URSSheetController.m \
 		URSDrawerController.m \
+		URSPopoverController.m \
 		URSDrawerLayout.m \
 		URSAttachedDeformation.m \
 		URSAttachmentRegistry.m \
