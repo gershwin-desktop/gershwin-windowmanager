@@ -20,9 +20,8 @@ NSString *URSExecutablePathForProcess(pid_t pid);
 uid_t URSUserOfProcess(pid_t pid);
 
 // YES when the window manager that owned WM_Sn on our display is another
-// copy of this program run by the same user: a new start then takes over
-// from it without being asked, and a copy that hangs instead of handing over
-// may be terminated.  ownerPID is that owner's _NET_WM_PID (0 when there was
+// copy of this program run by the same user: when it hangs instead of
+// handing over, it may be terminated.  ownerPID is that owner's _NET_WM_PID (0 when there was
 // none), so window managers on other displays are never matched even when
 // they run the same program as the same user.
 BOOL URSIsOwnWindowManagerInstance(pid_t ownerPID,

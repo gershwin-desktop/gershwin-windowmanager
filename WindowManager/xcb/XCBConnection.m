@@ -5117,14 +5117,6 @@ static XCBConnection *sharedInstance;
     return YES;
 }
 
-- (BOOL)windowManagerOfScreenIsOwnInstance:(uint32_t)screenId
-{
-    return URSIsOwnWindowManagerInstance([self windowManagerPIDOwningSelectionOfScreen:screenId],
-                                         getpid(), getuid(), URSExecutablePathForProcess(getpid()),
-                                         ^NSString *(pid_t pid) { return URSExecutablePathForProcess(pid); },
-                                         ^uid_t(pid_t pid) { return URSUserOfProcess(pid); });
-}
-
 - (xcb_atom_t)windowManagerSelectionOfScreen:(uint32_t)screenId
 {
     NSString *name = [NSString stringWithFormat:@"WM_S%u", screenId];

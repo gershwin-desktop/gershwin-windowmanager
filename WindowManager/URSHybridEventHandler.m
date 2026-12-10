@@ -10,7 +10,6 @@
 //
 
 #import "URSHybridEventHandler.h"
-#import "URSCommandLine.h"
 #import "URSDrawerController.h"
 #import "URSPopoverController.h"
 #import "URSDisplayController.h"
@@ -210,7 +209,6 @@ static CGFloat WMLastScaleFactor = 1.0;
 @synthesize windowSwitcher;
 @synthesize compositingManager;
 @synthesize compositingRequested;
-@synthesize replaceRequested;
 @synthesize focusManager;
 @synthesize keyboardManager;
 @synthesize workareaManager;
@@ -478,50 +476,12 @@ static CGFloat WMLastScaleFactor = 1.0;
 
 #pragma mark - Original URSEventHandler Methods (Preserved)
 
-// A double click on the application has no terminal to report on, and the
-// user who started it most likely wants it to take over.
-- (BOOL)askToReplaceRunningWindowManager
-{
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = NSLocalizedString(@"Another window manager is running", @"");
-    alert.informativeText = NSLocalizedString(@"Do you want to replace it with WindowManager?", @"");
-    [alert addButtonWithTitle:NSLocalizedString(@"Replace", @"")];
-    [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"")];
-    return [alert runModal] == NSAlertFirstButtonReturn;
-}
-
+// A newly started WindowManager always takes the display over; the window
+// manager running there hands over as ICCCM 2.8 describes, see
+// -[XCBConnection becomeWindowManagerOfScreen:selectionWindow:].
 - (BOOL)registerAsWindowManager
 {
     XCBScreen *screen = [[connection screens] objectAtIndex:0];
-
-    if (!self.replaceRequested) {
-        // Only one client can hold SubstructureRedirect on the root window; a
-        // refused request means a window manager runs, which must not be
-        // taken over unless the user asked for it.  Holding the redirect here
-        // is harmless as the registration below wants it as well.
-        // Our own instance is known to hold the screen without probing.
-        BOOL ownInstance = [connection windowManagerOfScreenIsOwnInstance:0];
-        uint32_t redirectMask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
-        BOOL otherRunning = ownInstance || ![[screen rootWindow] changeAttributes:&redirectMask
-                                                                         withMask:XCB_CW_EVENT_MASK
-                                                                          checked:YES];
-        switch ([URSCommandLine takeoverActionWithReplaceRequested:NO
-                                               otherManagerRunning:otherRunning
-                                       runningManagerIsOwnInstance:ownInstance
-                                                      fromTerminal:isatty(STDIN_FILENO) != 0]) {
-        case URSTakeoverProceed:
-            break;
-        case URSTakeoverRefuse:
-            fprintf(stderr, "WindowManager: another window manager is already running; use --replace to replace it\n");
-            exit(EXIT_FAILURE);
-        case URSTakeoverAsk:
-            if (![self askToReplaceRunningWindowManager]) {
-                exit(EXIT_SUCCESS);
-            }
-            self.replaceRequested = YES;
-            break;
-        }
-    }
 
     XCBVisual *visual = [[XCBVisual alloc] initWithVisualId:[screen screen]->root_visual];
     [visual setVisualTypeForScreen:screen];
