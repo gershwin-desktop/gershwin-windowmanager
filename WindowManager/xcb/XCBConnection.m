@@ -9,7 +9,6 @@
 #import "XCBConnection.h"
 #import "EWMHService.h"
 #import "XCBFrame.h"
-#import "XCBSelection.h"
 #import "URSPreviousWindowManager.h"
 #import "XCBTitleBar.h"
 #import "Transformers.h"
@@ -32,6 +31,8 @@
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
 #import <unistd.h>
+#import <poll.h>
+#import <math.h>
 
 #import <objc/message.h> // for dynamic messaging to compositor helper
 
@@ -108,19 +109,11 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     return 0;
 }
 
-// Called after this WM took over WM_Sn: the previous owner on this display
-// should quit on SelectionClear, but a hung copy of ourselves would otherwise
-// keep its frames and grabs, so it is terminated.  Only that owner qualifies:
-// a WindowManager of the same user on another display must survive.
-static void terminatePreviousWindowManager(pid_t previousOwnerPID)
-{
-    NSString *ownExecutable = URSExecutablePathForProcess(getpid());
-    pid_t victim = URSPreviousWindowManagerToTerminate(previousOwnerPID, getpid(), ownExecutable,
-                                                       ^NSString *(pid_t pid) { return URSExecutablePathForProcess(pid); });
-    if (victim > 0) {
-        URSTerminateProcess(victim);
-    }
-}
+// How long a window manager handing over gets to put its windows back and
+// destroy its selection window, as ICCCM 2.8 asks of it.
+static const NSTimeInterval URSHandoverTimeout = 5.0;
+// How long the server takes to destroy the windows of a process it lost.
+static const NSTimeInterval URSTerminatedOwnerTimeout = 2.0;
 
 @interface XCBConnection ()
 {
@@ -129,9 +122,14 @@ static void terminatePreviousWindowManager(pid_t previousOwnerPID)
     xcb_window_t _lastTitlebarClickWindow;
     // Window -> its close handler; see -frameNextMapOfWindow:asOrdinaryClosedBy:.
     NSMutableDictionary<NSNumber *, id> *_windowsToFrameAsOrdinary;
+    // Events read while waiting for one in particular during the takeover,
+    // in the order they came; the event loop handles them first.
+    NSMutableArray<NSValue *> *_deferredEvents;
 }
 - (NSSet *)dockOwnerLeaders;
 - (pid_t)windowManagerPIDOwningSelectionOfScreen:(uint32_t)screenId;
+- (xcb_atom_t)windowManagerSelectionOfScreen:(uint32_t)screenId;
+- (xcb_window_t)ownerOfSelection:(xcb_atom_t)selection;
 - (BOOL)isDockPopup:(XCBWindow *)aWindow forDockOwnerLeaders:(NSSet *)dockOwnerLeaders;
 @end
 
@@ -5027,125 +5025,198 @@ static XCBConnection *sharedInstance;
     currentTime = time;
 }
 
-- (BOOL) registerAsWindowManager:(BOOL)replace screenId:(uint32_t)screenId selectionWindow:(XCBWindow *)selectionWindow
+/* Takes the screen over as ICCCM 2.8 asks of a manager selection, which is
+ * how one window manager hands over to the next:
+ *
+ *   1. The selection is taken with a real server timestamp, never
+ *      CurrentTime, so that of two managers starting at once the later
+ *      request wins and both agree which one that is.
+ *   2. The previous owner's window is watched before the selection is
+ *      taken.  The previous owner gets SelectionClear, puts its windows back
+ *      on the root and destroys that window last, so its DestroyNotify says
+ *      the screen is free.  Taking SubstructureRedirect before then would
+ *      race its clean-up.
+ *   3. The new owner announces itself with a MANAGER message to the root.
+ *
+ * A previous WindowManager of our own user that does not hand over in time
+ * is hung, and is terminated; any other window manager is waited for only. */
+- (BOOL)becomeWindowManagerOfScreen:(uint32_t)screenId selectionWindow:(XCBWindow *)selectionWindow
 {
-    [selectionWindow onScreen];
-    XCBScreen *screen = [selectionWindow screen];
-    EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self];
+    xcb_window_t ownWindow = [selectionWindow window];
+    xcb_window_t root = [[[screens objectAtIndex:screenId] rootWindow] window];
+    xcb_atom_t selection = [self windowManagerSelectionOfScreen:screenId];
 
-    uint32_t values[1];
-    values[0] = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
-    XCBWindow *rootWindow = [[XCBWindow alloc] initWithXCBWindow:[[screen rootWindow] window] andConnection:self];
-
-    // Read before any acquire below: afterwards we are the owner ourselves.
-    pid_t previousOwnerPID = [self windowManagerPIDOwningSelectionOfScreen:screenId];
-
-    if (replace)
-    {
-        BOOL attributesChanged = [rootWindow changeAttributes:values withMask:XCB_CW_EVENT_MASK checked:YES];
-
-        if (!attributesChanged)
-        {
-            NSLog(@"[WM] Can't register as WM (root SubstructureRedirect busy). Attempting replace via selection");
-
-            NSString *atomName = [NSString stringWithFormat:@"WM_S%d", screenId];
-            [[ewmhService atomService] cacheAtom:atomName];
-            xcb_atom_t internedAtom = [[ewmhService atomService] atomFromCachedAtomsWithKey:atomName];
-            XCBSelection *selector = [[XCBSelection alloc] initWithConnection:self andAtom:internedAtom];
-
-            BOOL acquired = [selector aquireWithWindow:selectionWindow replace:YES];
-            if (!acquired)
-            {
-                NSLog(@"[WM] Failed to acquire WM selection; killing stale WM and retrying");
-                terminatePreviousWindowManager(previousOwnerPID);
-                [self flush];
-                usleep(500000);
-                acquired = [selector aquireWithWindow:selectionWindow replace:YES];
-            }
-
-            if (acquired)
-            {
-                // Wait for the old WM to handle SelectionClear and release
-                // SubstructRedirect (up to 2s total, polling every 100ms)
-                for (int i = 0; i < 20; i++)
-                {
-                    [self flush];
-                    usleep(100000);
-                    attributesChanged = [rootWindow changeAttributes:values withMask:XCB_CW_EVENT_MASK checked:YES];
-                    if (attributesChanged)
-                        break;
-                }
-            }
-
-            if (!attributesChanged)
-            {
-                NSLog(@"[WM] Replacement attempt failed; killing stale WM instance");
-                terminatePreviousWindowManager(previousOwnerPID);
-                [self flush];
-                usleep(500000);
-                attributesChanged = [rootWindow changeAttributes:values withMask:XCB_CW_EVENT_MASK checked:YES];
-            }
-
-            if (!attributesChanged)
-            {
-                NSLog(@"[WM] Replacement attempt failed; still cannot set SubstructureRedirect");
-                rootWindow = nil;
-                screen = nil;
-                selector = nil;
-                atomName = nil;
-                ewmhService = nil;
-                return NO;
-            }
-        }
-
-        //NSLog(@"Subtructure redirect was set to the root window");
-
-        rootWindow = nil;
-        screen = nil;
-        ewmhService = nil;
-        terminatePreviousWindowManager(previousOwnerPID);
-        return YES;
+    xcb_timestamp_t timestamp = [self serverTimeFromWindow:ownWindow];
+    if (timestamp == XCB_CURRENT_TIME) {
+        NSLog(@"[WindowManager] The X server sent no timestamp; cannot take the screen");
+        return NO;
     }
 
-    //NSLog(@"Replacing window manager");
+    // Read before taking the selection: afterwards we are the owner.
+    xcb_window_t previousOwner = [self ownerOfSelection:selection];
+    pid_t previousPID = [self windowManagerPIDOwningSelectionOfScreen:screenId];
+    if (previousOwner != XCB_NONE) {
+        uint32_t mask = XCB_EVENT_MASK_STRUCTURE_NOTIFY;
+        xcb_generic_error_t *error =
+            xcb_request_check(connection, xcb_change_window_attributes_checked(connection, previousOwner,
+                                                                               XCB_CW_EVENT_MASK, &mask));
+        if (error != NULL) {
+            // Already destroyed: the previous owner is gone.
+            free(error);
+            previousOwner = XCB_NONE;
+        }
+    }
 
-    NSString *atomName = [NSString stringWithFormat:@"WM_S%d", screenId];
+    xcb_set_selection_owner(connection, ownWindow, selection, timestamp);
+    if ([self ownerOfSelection:selection] != ownWindow) {
+        NSLog(@"[WindowManager] Another window manager took the screen at the same time");
+        return NO;
+    }
+    currentTime = timestamp;
 
-    [[ewmhService atomService] cacheAtom:atomName];
-
-    xcb_atom_t internedAtom = [[ewmhService atomService] atomFromCachedAtomsWithKey:atomName];
-
-    XCBSelection *selector = [[XCBSelection alloc] initWithConnection:self andAtom:internedAtom];
-
-    BOOL aquired = [selector aquireWithWindow:selectionWindow replace:YES];
-
-    if (aquired)
-    {
-        BOOL attributesChanged = [rootWindow changeAttributes:values withMask:XCB_CW_EVENT_MASK checked:YES];
-
-        if (!attributesChanged)
-        {
-            NSLog(@"Can't register as window manager.");
-
-            rootWindow = nil;
-            screen = nil;
-            selector = nil;
-            atomName = nil;
-            ewmhService = nil;
+    if (previousOwner != XCB_NONE &&
+        ![self waitForDestructionOfWindow:previousOwner timeout:URSHandoverTimeout]) {
+        NSString *ownExecutable = URSExecutablePathForProcess(getpid());
+        BOOL ours = URSIsOwnWindowManagerInstance(previousPID, getpid(), getuid(), ownExecutable,
+                                                  ^NSString *(pid_t pid) { return URSExecutablePathForProcess(pid); },
+                                                  ^uid_t(pid_t pid) { return URSUserOfProcess(pid); });
+        if (!ours) {
+            NSLog(@"[WindowManager] The previous window manager did not hand over the screen");
+            return NO;
+        }
+        URSTerminateProcess(previousPID);
+        if (![self waitForDestructionOfWindow:previousOwner timeout:URSTerminatedOwnerTimeout]) {
+            NSLog(@"[WindowManager] The previous WindowManager kept the screen after it was terminated");
             return NO;
         }
     }
 
-    //NSLog(@"Registered as window manager");
+    // Only one client may redirect the root's children; a manager that does
+    // not take part in the selection protocol still holds it here.
+    uint32_t rootMask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
+    xcb_generic_error_t *redirectError =
+        xcb_request_check(connection, xcb_change_window_attributes_checked(connection, root,
+                                                                           XCB_CW_EVENT_MASK, &rootMask));
+    if (redirectError != NULL) {
+        free(redirectError);
+        NSLog(@"[WindowManager] A window manager that does not hand over holds the screen");
+        return NO;
+    }
 
-    screen = nil;
-    rootWindow = nil;
-    selector = nil;
-    atomName = nil;
-    ewmhService = nil;
-
-    terminatePreviousWindowManager(previousOwnerPID);
+    xcb_client_message_event_t manager;
+    memset(&manager, 0, sizeof(manager));
+    manager.response_type = XCB_CLIENT_MESSAGE;
+    manager.window = root;
+    manager.format = 32;
+    manager.type = [[[EWMHService sharedInstanceWithConnection:self] atomService] cacheAtom:@"MANAGER"];
+    manager.data.data32[0] = timestamp;
+    manager.data.data32[1] = selection;
+    manager.data.data32[2] = ownWindow;
+    xcb_send_event(connection, 0, root, XCB_EVENT_MASK_STRUCTURE_NOTIFY, (const char *)&manager);
+    xcb_flush(connection);
     return YES;
+}
+
+- (BOOL)windowManagerOfScreenIsOwnInstance:(uint32_t)screenId
+{
+    return URSIsOwnWindowManagerInstance([self windowManagerPIDOwningSelectionOfScreen:screenId],
+                                         getpid(), getuid(), URSExecutablePathForProcess(getpid()),
+                                         ^NSString *(pid_t pid) { return URSExecutablePathForProcess(pid); },
+                                         ^uid_t(pid_t pid) { return URSUserOfProcess(pid); });
+}
+
+- (xcb_atom_t)windowManagerSelectionOfScreen:(uint32_t)screenId
+{
+    NSString *name = [NSString stringWithFormat:@"WM_S%u", screenId];
+    return [[[EWMHService sharedInstanceWithConnection:self] atomService] cacheAtom:name];
+}
+
+- (xcb_window_t)ownerOfSelection:(xcb_atom_t)selection
+{
+    xcb_get_selection_owner_reply_t *reply =
+        xcb_get_selection_owner_reply(connection, xcb_get_selection_owner(connection, selection), NULL);
+    if (reply == NULL) {
+        return XCB_NONE;
+    }
+    xcb_window_t owner = reply->owner;
+    free(reply);
+    return owner;
+}
+
+/* The server's time now, as ICCCM 2.1 tells clients to get it: a property
+ * append of no data changes nothing, but the server stamps the
+ * PropertyNotify it sends for it.  XCB_CURRENT_TIME when none came. */
+- (xcb_timestamp_t)serverTimeFromWindow:(xcb_window_t)window
+{
+    uint32_t mask = XCB_EVENT_MASK_PROPERTY_CHANGE;
+    xcb_change_window_attributes(connection, window, XCB_CW_EVENT_MASK, &mask);
+    xcb_change_property(connection, XCB_PROP_MODE_APPEND, window, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8, 0, NULL);
+    xcb_flush(connection);
+
+    xcb_generic_event_t *event =
+        [self waitForEventMatching:^BOOL(xcb_generic_event_t *candidate) {
+            return (candidate->response_type & ~0x80) == XCB_PROPERTY_NOTIFY &&
+                   ((xcb_property_notify_event_t *)candidate)->window == window;
+        } timeout:URSHandoverTimeout];
+    xcb_timestamp_t time = XCB_CURRENT_TIME;
+    if (event != NULL) {
+        time = ((xcb_property_notify_event_t *)event)->time;
+        free(event);
+    }
+
+    mask = XCB_EVENT_MASK_NO_EVENT;
+    xcb_change_window_attributes(connection, window, XCB_CW_EVENT_MASK, &mask);
+    return time;
+}
+
+- (BOOL)waitForDestructionOfWindow:(xcb_window_t)window timeout:(NSTimeInterval)timeout
+{
+    xcb_generic_event_t *event =
+        [self waitForEventMatching:^BOOL(xcb_generic_event_t *candidate) {
+            return (candidate->response_type & ~0x80) == XCB_DESTROY_NOTIFY &&
+                   ((xcb_destroy_notify_event_t *)candidate)->window == window;
+        } timeout:timeout];
+    free(event);
+    return event != NULL;
+}
+
+/* Reads events until one matches or the time is up.  The event loop is not
+ * running yet, so the others are kept for it rather than dropped: a map
+ * request lost here would leave its window unmapped for good. */
+- (xcb_generic_event_t *)waitForEventMatching:(BOOL (^)(xcb_generic_event_t *event))matches
+                                      timeout:(NSTimeInterval)timeout
+{
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    xcb_flush(connection);
+    while (xcb_connection_has_error(connection) == 0) {
+        xcb_generic_event_t *event;
+        while ((event = xcb_poll_for_event(connection)) != NULL) {
+            if (matches(event)) {
+                return event;
+            }
+            if (_deferredEvents == nil) {
+                _deferredEvents = [NSMutableArray array];
+            }
+            [_deferredEvents addObject:[NSValue valueWithPointer:event]];
+        }
+        NSTimeInterval remaining = [deadline timeIntervalSinceNow];
+        if (remaining <= 0) {
+            break;
+        }
+        struct pollfd readable = { .fd = xcb_get_file_descriptor(connection), .events = POLLIN };
+        poll(&readable, 1, (int)ceil(remaining * 1000));
+    }
+    return NULL;
+}
+
+- (xcb_generic_event_t *)nextDeferredEvent
+{
+    if ([_deferredEvents count] == 0) {
+        return NULL;
+    }
+    xcb_generic_event_t *event = [[_deferredEvents objectAtIndex:0] pointerValue];
+    [_deferredEvents removeObjectAtIndex:0];
+    return event;
 }
 
 // The pid our own and other EWMH window managers put on the window that owns
@@ -5153,24 +5224,12 @@ static XCBConnection *sharedInstance;
 // or the owner does not say.
 - (pid_t)windowManagerPIDOwningSelectionOfScreen:(uint32_t)screenId
 {
-    EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self];
-    NSString *atomName = [NSString stringWithFormat:@"WM_S%u", screenId];
-    [[ewmhService atomService] cacheAtom:atomName];
-    xcb_atom_t atom = [[ewmhService atomService] atomFromCachedAtomsWithKey:atomName];
-
-    xcb_get_selection_owner_reply_t *reply =
-        xcb_get_selection_owner_reply(connection, xcb_get_selection_owner(connection, atom), NULL);
-    if (!reply) {
-        return 0;
-    }
-    xcb_window_t owner = reply->owner;
-    free(reply);
+    xcb_window_t owner = [self ownerOfSelection:[self windowManagerSelectionOfScreen:screenId]];
     if (owner == XCB_NONE) {
         return 0;
     }
-
     XCBWindow *ownerWindow = [[XCBWindow alloc] initWithXCBWindow:owner andConnection:self];
-    uint32_t pid = [ewmhService netWMPidForWindow:ownerWindow];
+    uint32_t pid = [[EWMHService sharedInstanceWithConnection:self] netWMPidForWindow:ownerWindow];
     if (pid == (uint32_t)-1 || pid > INT_MAX) {
         return 0;
     }

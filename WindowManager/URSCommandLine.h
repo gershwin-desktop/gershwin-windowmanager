@@ -27,11 +27,15 @@ typedef NS_ENUM(NSInteger, URSTakeoverAction) {
 // YES with -h / --help.
 @property (nonatomic, readonly) BOOL helpRequested;
 
-// Started from a terminal the user can simply pass --replace, so a refusal
-// is enough; started from a launcher (double click) there is no terminal to
-// read a message or pass options on, so the user is asked instead.
+// A WindowManager of the same user hands over to a newly started one, the
+// way an updated program is put into service.  Any other window manager is
+// only replaced on request: started from a terminal the user can simply
+// pass --replace, so a refusal is enough; started from a launcher (double
+// click) there is no terminal to read a message or pass options on, so the
+// user is asked instead.
 + (URSTakeoverAction)takeoverActionWithReplaceRequested:(BOOL)replaceRequested
                                     otherManagerRunning:(BOOL)otherManagerRunning
+                            runningManagerIsOwnInstance:(BOOL)runningManagerIsOwnInstance
                                            fromTerminal:(BOOL)fromTerminal;
 
 @end

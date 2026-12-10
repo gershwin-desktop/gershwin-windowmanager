@@ -499,12 +499,15 @@ static CGFloat WMLastScaleFactor = 1.0;
         // refused request means a window manager runs, which must not be
         // taken over unless the user asked for it.  Holding the redirect here
         // is harmless as the registration below wants it as well.
+        // Our own instance is known to hold the screen without probing.
+        BOOL ownInstance = [connection windowManagerOfScreenIsOwnInstance:0];
         uint32_t redirectMask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
-        BOOL otherRunning = ![[screen rootWindow] changeAttributes:&redirectMask
-                                                          withMask:XCB_CW_EVENT_MASK
-                                                           checked:YES];
+        BOOL otherRunning = ownInstance || ![[screen rootWindow] changeAttributes:&redirectMask
+                                                                         withMask:XCB_CW_EVENT_MASK
+                                                                          checked:YES];
         switch ([URSCommandLine takeoverActionWithReplaceRequested:NO
                                                otherManagerRunning:otherRunning
+                                       runningManagerIsOwnInstance:ownInstance
                                                       fromTerminal:isatty(STDIN_FILENO) != 0]) {
         case URSTakeoverProceed:
             break;
@@ -540,16 +543,7 @@ static CGFloat WMLastScaleFactor = 1.0;
     [selectionManagerWindow setSkipPager:YES];
     [selectionManagerWindow setDecorated:NO];
 
-    //NSLog(@"[WindowManager] Attempting to become WM (replace existing if needed)...");
-    BOOL registered = [connection registerAsWindowManager:YES screenId:0 selectionWindow:selectionManagerWindow];
-
-    if (!registered) {
-        //NSLog(@"[WindowManager] Existing WM detected; trying to replace it");
-        registered = [connection registerAsWindowManager:NO screenId:0 selectionWindow:selectionManagerWindow];
-    }
-
-    if (!registered) {
-        NSLog(@"[WindowManager] Could not acquire WM ownership even after replace attempt");
+    if (![connection becomeWindowManagerOfScreen:0 selectionWindow:selectionManagerWindow]) {
         return NO;
     }
 
@@ -1044,6 +1038,15 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
     NSUInteger eventsProcessed = 0;
     const NSUInteger maxEventsPerCall = 50; // Limit to prevent CPU hogging
     BOOL moreEventsAvailable = NO;
+
+    // Events read while the takeover waited for the previous window manager
+    // came before anything still queued.
+    xcb_generic_event_t *deferred;
+    while ((deferred = [connection nextDeferredEvent]) != NULL) {
+        [self processXCBEvent:deferred];
+        free(deferred);
+        needFlush = YES;
+    }
 
     // Use xcb_poll_for_event (non-blocking) instead of xcb_wait_for_event (blocking).
     // The limit is checked first: polling takes the event off the queue, and

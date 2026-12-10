@@ -39,14 +39,24 @@ int main(int argc, char **argv)
   END_SET("URSCommandLine")
 
   START_SET("takeover")
-    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: NO fromTerminal: NO]
+    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: NO
+                                   runningManagerIsOwnInstance: NO fromTerminal: NO]
          == URSTakeoverProceed, "a free screen is taken without asking");
-    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: YES fromTerminal: YES]
+    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: YES
+                                   runningManagerIsOwnInstance: NO fromTerminal: YES]
          == URSTakeoverRefuse, "from a terminal a running manager is not replaced unasked");
-    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: YES fromTerminal: NO]
+    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: YES
+                                   runningManagerIsOwnInstance: NO fromTerminal: NO]
          == URSTakeoverAsk, "from a launcher the user is asked");
-    PASS([URSCommandLine takeoverActionWithReplaceRequested: YES otherManagerRunning: YES fromTerminal: NO]
+    PASS([URSCommandLine takeoverActionWithReplaceRequested: YES otherManagerRunning: YES
+                                   runningManagerIsOwnInstance: NO fromTerminal: NO]
          == URSTakeoverProceed, "--replace needs no question");
+    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: YES
+                                   runningManagerIsOwnInstance: YES fromTerminal: YES]
+         == URSTakeoverProceed, "a WindowManager of the same user hands over to a new one from a terminal");
+    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: YES
+                                   runningManagerIsOwnInstance: YES fromTerminal: NO]
+         == URSTakeoverProceed, "and from a launcher, without a question");
   END_SET("takeover")
   return 0;
 }

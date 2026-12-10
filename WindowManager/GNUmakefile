@@ -106,7 +106,6 @@ $(APP_NAME)_OBJC_FILES = \
 		xcb/XCBScreen.m \
 		xcb/XCBVisual.m \
 		xcb/XCBCursor.m \
-		xcb/XCBSelection.m \
 		xcb/XCBRegion.m \
 		xcb/XCBShape.m \
 		xcb/URSSnapZone.m \
@@ -150,7 +149,6 @@ $(APP_NAME)_HEADER_FILES = \
 		xcb/XCBScreen.h \
 		xcb/XCBVisual.h \
 		xcb/XCBCursor.h \
-		xcb/XCBSelection.h \
 		xcb/XCBRegion.h \
 		xcb/XCBShape.h \
 		xcb/XCBReply.h \

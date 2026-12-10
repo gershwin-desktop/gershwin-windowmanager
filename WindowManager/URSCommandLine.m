@@ -27,9 +27,10 @@
 
 + (URSTakeoverAction)takeoverActionWithReplaceRequested:(BOOL)replaceRequested
                                     otherManagerRunning:(BOOL)otherManagerRunning
+                            runningManagerIsOwnInstance:(BOOL)runningManagerIsOwnInstance
                                            fromTerminal:(BOOL)fromTerminal
 {
-    if (!otherManagerRunning || replaceRequested) {
+    if (!otherManagerRunning || replaceRequested || runningManagerIsOwnInstance) {
         return URSTakeoverProceed;
     }
     return fromTerminal ? URSTakeoverRefuse : URSTakeoverAsk;

@@ -51,7 +51,7 @@ Options:
   -h, --help          Show help message
 ```
 
-**Replacing a window manager:** without `--replace`, WindowManager started from a terminal exits with an error if another window manager is already running. Started without a terminal (for example by a double click on the application) it asks whether to replace it. With `--replace` it takes over without asking, including from another WindowManager.
+**Replacing a window manager:** a WindowManager already running on the display for the same user hands over to a newly started one without being asked, so an updated WindowManager is put into service by simply starting it. The two follow the ICCCM manager selection convention (`WM_S0`): the new one takes the selection, the old one puts the windows back on the root and destroys its selection window, and the new one frames them; an old WindowManager that does not hand over within five seconds is terminated. Any other window manager is replaced only on request: without `--replace`, WindowManager started from a terminal exits with an error, and started without a terminal (for example by a double click on the application) it asks whether to replace it. With `--replace` it takes over without asking. A WindowManager of another user, or on another display, is never touched.
 
 **Compositing Mode:**
 - **Default:** Windows use XRender for transparency effects
