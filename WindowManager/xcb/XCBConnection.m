@@ -1386,30 +1386,7 @@ static XCBConnection *sharedInstance;
 
     EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self];
     XCBWindow *rootWindow = [scr rootWindow];
-
-    xcb_get_property_reply_t *reply = [ewmhService getProperty:[ewmhService EWMHActiveWindow]
-                                                  propertyType:XCB_ATOM_WINDOW
-                                                     forWindow:rootWindow
-                                                        delete:NO
-                                                        length:1];
-
-    if (reply && reply->length > 0)
-    {
-        xcb_window_t *activeWin = xcb_get_property_value(reply);
-        if (*activeWin == [window window])
-        {
-            xcb_window_t none = XCB_NONE;
-            [ewmhService changePropertiesForWindow:rootWindow
-                                          withMode:XCB_PROP_MODE_REPLACE
-                                      withProperty:[ewmhService EWMHActiveWindow]
-                                          withType:XCB_ATOM_WINDOW
-                                        withFormat:32
-                                    withDataLength:1
-                                          withData:&none];
-            //NSLog(@"[%u] Cleared _NET_ACTIVE_WINDOW", [window window]);
-        }
-        free(reply);
-    }
+    [ewmhService clearNetActiveWindowIfItIs:[window window]];
 
     /* Close animation, unmap-driven: the Workspace close message (received
      * before the app's orderOut) only PREPARES the animation - it captures a
@@ -4802,6 +4779,12 @@ static XCBConnection *sharedInstance;
 
     /* The compositor keys outlines by window id, and X reuses ids. */
     [[self shapePathCompositor] setShapePath:nil clientOriginX:0 y:0 forWindow:anEvent->window];
+
+    /* An unmapped window was cleared from _NET_ACTIVE_WINDOW already; one
+       destroyed without being unmapped by us (its client was killed while
+       we were not watching it unmap) is cleared here, or the property would
+       name a window that no longer exists. */
+    [[EWMHService sharedInstanceWithConnection:self] clearNetActiveWindowIfItIs:anEvent->window];
 
     if ([window isKindOfClass:[XCBFrame class]])
     {

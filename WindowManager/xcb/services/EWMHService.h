@@ -237,6 +237,9 @@
 - (void) updateNetClientList;
 - (void) updateNetActiveWindow:(XCBWindow*)aWindow;
 - (void) updateNetActiveWindow:(XCBWindow*)aWindow requestedByPager:(BOOL)byPager;
+// Says that no window is active (None) when `window` is the active window:
+// it is going away, and a client must not be left naming it.
+- (void) clearNetActiveWindowIfItIs:(xcb_window_t)window;
 - (void) updateGershwinActiveAppForPid:(pid_t)pid;
 /* Makes an application the frontmost one without focusing a window of it:
  * an application without a window (the active window is cleared), or the

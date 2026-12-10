@@ -1772,8 +1772,28 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
 
 - (void) updateNetActiveWindow:(XCBWindow*)aWindow requestedByPager:(BOOL)byPager
 {
-    XCBWindow *rootWindow = [[aWindow onScreen] rootWindow];
+    // Pagers find windows by the frame's WM_NAME, so an activation can name
+    // the frame; the active window is the application window in it.
+    if ([aWindow isKindOfClass:[XCBFrame class]]) {
+        XCBWindow *client = [(XCBFrame *)aWindow childWindowForKey:ClientWindow];
+        if (client != nil) {
+            aWindow = client;
+        }
+    }
+
+    XCBWindow *rootWindow = [connection rootWindowForScreenNumber:0];
     xcb_window_t win = [aWindow window];
+    const xcb_setup_t *setup = xcb_get_setup([connection connection]);
+    switch (URSActiveWindowUpdateForFocus(win, [rootWindow window],
+                                          setup->resource_id_base, setup->resource_id_mask)) {
+    case URSActiveWindowKeep:
+        return;
+    case URSActiveWindowPublishNone:
+        [self publishNoActiveWindow];
+        return;
+    case URSActiveWindowPublish:
+        break;
+    }
 
     [self changePropertiesForWindow:rootWindow
                            withMode:XCB_PROP_MODE_REPLACE
@@ -1818,34 +1838,52 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
 
 - (void) activateGershwinAppForPid:(pid_t)pid
 {
-    XCBWindow *rootWindow = [connection rootWindowForScreenNumber:0];
-
     // The application's own window may have the focus already (Workspace
     // reporting a click on its desktop); it stays the active window
     XCBWindow *active = lastActiveWindowId != XCB_NONE
         ? [connection windowForXCBId:lastActiveWindowId] : nil;
     if (active && [self netWMPidForWindow:active] == (uint32_t)pid) {
         [self updateGershwinActiveAppForPid:pid];
-        rootWindow = nil;
         return;
     }
 
     // The application first: a client that reacts to the active window
-    // going away reads the frontmost application right then.  None, as EWMH
-    // has it for no active window; clients read an empty property as
-    // garbage.
+    // going away reads the frontmost application right then.
     [self updateGershwinActiveAppForPid:pid];
+    [self publishNoActiveWindow];
+    [connection flush];
+}
+
+// None, as EWMH has it for no active window; clients read an empty property
+// as garbage.
+- (void) publishNoActiveWindow
+{
     xcb_window_t none = XCB_NONE;
-    [self changePropertiesForWindow:rootWindow
+    [self changePropertiesForWindow:[connection rootWindowForScreenNumber:0]
                            withMode:XCB_PROP_MODE_REPLACE
                        withProperty:EWMHActiveWindow
                            withType:XCB_ATOM_WINDOW
                          withFormat:32
                      withDataLength:1
                            withData:&none];
-    [connection flush];
     lastActiveWindowId = XCB_NONE;
-    rootWindow = nil;
+}
+
+- (void) clearNetActiveWindowIfItIs:(xcb_window_t)window
+{
+    // The property on the root is what clients read, so it is what is
+    // compared, not what this process last wrote.
+    xcb_get_property_reply_t *reply = [self getProperty:EWMHActiveWindow
+                                           propertyType:XCB_ATOM_WINDOW
+                                              forWindow:[connection rootWindowForScreenNumber:0]
+                                                 delete:NO
+                                                 length:1];
+    BOOL active = reply != NULL && reply->length > 0 &&
+                  *(xcb_window_t *)xcb_get_property_value(reply) == window;
+    free(reply);
+    if (active) {
+        [self publishNoActiveWindow];
+    }
 }
 
 - (void) updateNetSupported:(NSArray*)atomsArray forRootWindow:(XCBWindow*)aRootWindow
