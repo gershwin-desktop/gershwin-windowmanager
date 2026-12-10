@@ -5055,7 +5055,6 @@ static XCBConnection *sharedInstance;
         NSLog(@"[WindowManager] Another window manager took the screen at the same time");
         return NO;
     }
-    currentTime = timestamp;
 
     if (previousOwner != XCB_NONE &&
         ![self waitForDestructionOfWindow:previousOwner timeout:URSHandoverTimeout]) {
