@@ -67,6 +67,8 @@
 @interface URSHybridEventHandler () <URSXCBEventProcessing>
 // Read end of the pipe a termination signal writes to; -1 while unset.
 @property (assign, nonatomic) int terminationReadFD;
+// Set once -cleanupBeforeExit has given the screen back.
+@property (assign, nonatomic) BOOL cleanedUpBeforeExit;
 @end
 
 @implementation URSHybridEventHandler
@@ -2982,6 +2984,14 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
 
 - (void)cleanupBeforeExit
 {
+    // Replaced, signalled and quitting all end here and then in
+    // -applicationWillTerminate:.  A second pass would take the windows the
+    // next window manager framed in the meantime back out of its frames.
+    if (self.cleanedUpBeforeExit) {
+        return;
+    }
+    self.cleanedUpBeforeExit = YES;
+
     //NSLog(@"[WindowManager] ========== Starting comprehensive cleanup ==========");
     
     @try {
