@@ -24,6 +24,8 @@
  * nothing or leave pixels stale - and it would be invisible to a test that
  * only ever repaired an undamaged window, hence the draw below.
  *
+ * Needs a live X server (DISPLAY set).
+ *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #import <Foundation/Foundation.h>
@@ -42,9 +44,9 @@ int main(void)
   RFRunRepairWindowTest(&connected, &screenOk, &initialized,
                         &hasPendingDamage, &flushCount, &deltaContainsDraw);
 
-  PASS(connected, "connects to the isolated test Xvfb display");
-  PASS(screenOk, "reads the test display's screen");
-  PASS(initialized, "initializes against the test display's XCB extensions");
+  PASS(connected, "connects to the display");
+  PASS(screenOk, "reads the display's screen");
+  PASS(initialized, "initializes against the display's XCB extensions");
   PASS(hasPendingDamage,
        "repairWindow: still registers the damage for the next paint pass");
   PASS(deltaContainsDraw,

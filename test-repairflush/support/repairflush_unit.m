@@ -37,7 +37,8 @@ int RFRunRepairWindowTest(int *outConnected, int *outScreenOk, int *outInitializ
     Method counted  = class_getInstanceMethod([XCBConnection class], @selector(counted_flush));
     method_exchangeImplementations(original, counted);
 
-    XCBConnection *connection = [[XCBConnection alloc] initWithDisplay:@":90"
+    NSString *display = [[[NSProcessInfo processInfo] environment] objectForKey:@"DISPLAY"];
+    XCBConnection *connection = [[XCBConnection alloc] initWithDisplay:display
                                                         asWindowManager:NO];
     *outConnected = (connection != nil);
     if (!connection) {
@@ -74,8 +75,10 @@ int RFRunRepairWindowTest(int *outConnected, int *outScreenOk, int *outInitializ
     // X Damage region into root coordinates would register it at (30,40)
     // instead of (530,440) and fail below.
     xcb_window_t win = xcb_generate_id(conn);
-    uint32_t mask = XCB_CW_EVENT_MASK;
-    uint32_t values[] = { XCB_EVENT_MASK_EXPOSURE };
+    // Override-redirect, so a window manager running on the display does
+    // not frame it and move it away from the coordinates checked below.
+    uint32_t mask = XCB_CW_OVERRIDE_REDIRECT | XCB_CW_EVENT_MASK;
+    uint32_t values[] = { 1, XCB_EVENT_MASK_EXPOSURE };
     xcb_create_window(conn, XCB_COPY_FROM_PARENT, win, screen->root,
                        500, 400, 100, 100, 0,
                        XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual,
