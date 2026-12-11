@@ -1519,6 +1519,7 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
         case XCB_UNMAP_NOTIFY: {
             xcb_unmap_notify_event_t *unmapNotifyEvent = (xcb_unmap_notify_event_t *)event;
             xcb_window_t removedClientId = [self.focusManager clientWindowIdForWindowId:unmapNotifyEvent->window];
+            uint32_t removedPid = [self.focusManager recordedPidForClientWindowId:removedClientId];
             for (URSAttachmentController *attachments in self.attachmentControllers) {
                 [attachments windowWillUnmap:unmapNotifyEvent->window];
             }
@@ -1533,12 +1534,13 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
                 [self.compositingManager unmapWindow:unmapNotifyEvent->window];
             }
 
-            [self.focusManager ensureFocusAfterWindowRemoval:removedClientId];
+            [self.focusManager ensureFocusAfterWindowRemoval:removedClientId pid:removedPid];
             break;
         }
         case XCB_DESTROY_NOTIFY: {
             xcb_destroy_notify_event_t *destroyNotify = (xcb_destroy_notify_event_t *)event;
             xcb_window_t removedClientId = [self.focusManager clientWindowIdForWindowId:destroyNotify->window];
+            uint32_t removedPid = [self.focusManager recordedPidForClientWindowId:removedClientId];
             
             // Unregister window from compositor before connection handles destroy
             if (self.compositingManager && [self.compositingManager compositingActive]) {
@@ -1564,7 +1566,7 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
             for (URSAttachmentController *attachments in self.attachmentControllers) {
                 [attachments windowDestroyed:destroyNotify->window];
             }
-            [self.focusManager ensureFocusAfterWindowRemoval:removedClientId];
+            [self.focusManager ensureFocusAfterWindowRemoval:removedClientId pid:removedPid];
             break;
         }
         case XCB_CLIENT_MESSAGE: {

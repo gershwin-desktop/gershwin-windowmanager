@@ -27,6 +27,8 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   from the repo root. Uses the GNUstep ObjectTesting framework (`PASS()`);
   needs a live X server (`DISPLAY` set). Writes `tests.log`/`tests.sum`
   (gitignored).
+- Focus after a sheet closes with its window: `gnustep-tests test-focusafterclose`
+  (needs a live X server with the WM running).
 - Window overview layout: `gnustep-tests test-overview` (headless).
 - Alt-Tab flow layout: `gnustep-tests test-flowswitch` (headless).
 - Alt-Tab deck layout: `gnustep-tests test-deck` (headless).

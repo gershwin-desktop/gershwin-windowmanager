@@ -27,7 +27,11 @@
 // Bring the window forward and give it focus, as a click on its titlebar
 // does.
 - (void)activateFrame:(XCBFrame *)frame;
-- (void)ensureFocusAfterWindowRemoval:(xcb_window_t)removedClientId;
+// removedPid is the window's _NET_WM_PID as recorded when it was mapped:
+// take it with -recordedPidForClientWindowId: before the connection forgets
+// the window, because a client may destroy it before its unmap is handled.
+- (void)ensureFocusAfterWindowRemoval:(xcb_window_t)removedClientId pid:(uint32_t)removedPid;
+- (uint32_t)recordedPidForClientWindowId:(xcb_window_t)clientId;
 - (void)focusWindowDelayed:(XCBWindow *)clientWindow;
 - (void)focusWindowAfterThemeApplied:(XCBWindow *)clientWindow;
 - (void)focusNewlyMappedWindow:(XCBWindow *)clientWindow;
@@ -38,8 +42,7 @@
 - (BOOL)isWindowFocusable:(XCBWindow *)window allowDesktop:(BOOL)allowDesktop;
 - (xcb_window_t)anyFocusableWindowExcluding:(xcb_window_t)excludedId;
 - (xcb_window_t)desktopWindowCandidateExcluding:(xcb_window_t)excludedId;
-- (xcb_window_t)focusableWindowWithSamePidAs:(xcb_window_t)clientWindowId
-                                  excluding:(xcb_window_t)excludedId;
+- (xcb_window_t)focusableWindowWithPid:(uint32_t)pid excluding:(xcb_window_t)excludedId;
 
 // Window resolution utilities (frame/titlebar/client lookups)
 - (XCBWindow *)clientWindowForWindow:(XCBWindow *)window

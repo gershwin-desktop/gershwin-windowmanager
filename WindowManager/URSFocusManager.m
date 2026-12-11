@@ -70,7 +70,12 @@
     }
 }
 
-- (void)ensureFocusAfterWindowRemoval:(xcb_window_t)removedClientId
+- (uint32_t)recordedPidForClientWindowId:(xcb_window_t)clientId
+{
+    return [[self windowForClientWindowId:clientId] pid];
+}
+
+- (void)ensureFocusAfterWindowRemoval:(xcb_window_t)removedClientId pid:(uint32_t)removedPid
 {
     // If the xcb connection is wedged, every xcb_*_reply we'd issue here
     // returns NULL and trips an unguarded deref somewhere downstream. Bail
@@ -98,7 +103,7 @@
     // First, try to find a focusable window from the same application (PID)
     // This ensures that when a window closes, another window from the same app
     // gets focus if available (and not minimized).
-    targetId = [self focusableWindowWithSamePidAs:removedClientId excluding:removedClientId];
+    targetId = [self focusableWindowWithPid:removedPid excluding:removedClientId];
 
     if (targetId == XCB_NONE && self.previousFocusedWindowId != XCB_NONE &&
         self.previousFocusedWindowId != removedClientId) {
@@ -329,27 +334,14 @@
     return XCB_NONE;
 }
 
-- (xcb_window_t)focusableWindowWithSamePidAs:(xcb_window_t)clientWindowId
-                                  excluding:(xcb_window_t)excludedId
+- (xcb_window_t)focusableWindowWithPid:(uint32_t)pid excluding:(xcb_window_t)excludedId
 {
-    if (clientWindowId == XCB_NONE) {
+    // 0 is what a window without _NET_WM_PID records.
+    if (pid == 0) {
         return XCB_NONE;
     }
 
-    XCBWindow *sourceWindow = [self windowForClientWindowId:clientWindowId];
-    if (!sourceWindow) {
-        return XCB_NONE;
-    }
-
-    // Get the PID of the source window
     EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self.connection];
-    uint32_t sourcePid = [ewmhService netWMPidForWindow:sourceWindow];
-    
-    if (sourcePid == (uint32_t)-1) {
-        // No PID available, cannot find same-app windows
-        return XCB_NONE;
-    }
-
     NSDictionary *windowsMap = [self.connection windowsMap];
 
     for (NSNumber *mapWindowId in windowsMap) {
@@ -363,13 +355,10 @@
         
         // Skip the excluded window (the one being closed)
         if (clientId == excludedId) continue;
-        
-        // Skip if it's the same as source (shouldn't happen, but be safe)
-        if (clientId == clientWindowId) continue;
 
         // Check if this window has the same PID
         uint32_t windowPid = [ewmhService netWMPidForWindow:clientWindow];
-        if (windowPid != sourcePid) {
+        if (windowPid != pid) {
             continue;
         }
 

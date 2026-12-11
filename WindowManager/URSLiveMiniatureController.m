@@ -194,7 +194,8 @@ static NSString * const URSLiveMiniaturesAtomName = @"_WINDOW_LIVE_MINIATURES";
     [self.connection flush];
     // An unmapped window hands focus on through UnmapNotify; this one stays
     // mapped, so it has to be handed on here.
-    [self.focusManager ensureFocusAfterWindowRemoval:m.client];
+    [self.focusManager ensureFocusAfterWindowRemoval:m.client
+                                                 pid:[self.focusManager recordedPidForClientWindowId:m.client]];
     return YES;
 }
 
