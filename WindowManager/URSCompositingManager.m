@@ -235,6 +235,10 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 
 @interface URSCompositingManager ()
 
+// Ends a window's animation and settles the geometry it is painted with
+// from then on.
+- (void)settleGeometryAfterAnimation:(URSCompositeWindow *)cw;
+
 @property (strong, nonatomic) XCBConnection *connection;
 @property (assign, nonatomic) xcb_window_t overlayWindow;
 @property (assign, nonatomic) xcb_window_t outputWindow;         // Child of overlay for actual rendering
@@ -2503,6 +2507,18 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         xcb_xfixes_create_region(c, region, 2, rects);
         [self addDamage:region];
     }
+}
+
+// The rect an animation aims at is read when it starts, but the window can
+// change while it runs: a GNUstep application started before the window
+// manager learns the title bar's height only once its window is framed, and
+// then moves and grows the frame during the open animation.  Keeping the end
+// rect painted the title bar where the client belongs and cut off the
+// client's bottom until the next move.  X has the geometry that is true now,
+// including whatever the completion (a zoom shrinking back) just applied.
+- (void)settleGeometryAfterAnimation:(URSCompositeWindow *)cw {
+    [self finishAnimationForWindow:cw];
+    [self refreshGeometryForWindow:cw];
 }
 
 - (void)refreshGeometryForWindow:(URSCompositeWindow *)cw {
@@ -6241,28 +6257,12 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
         }
 
         if (t >= 1.0) {
-            XCBRect finalRect = cw.animationEndRect;
-            [self finishAnimationForWindow:cw];
+            [self settleGeometryAfterAnimation:cw];
             animating = NO;
-            destX = finalRect.position.x;
-            destY = finalRect.position.y;
-            destW = fmax(1.0, (double)finalRect.size.width);
-            destH = fmax(1.0, (double)finalRect.size.height);
-
-            // Sync the composite window's tracked geometry to the final
-            // animation position so subsequent non-animated paints use the
-            // correct coordinates instead of stale values from addWindow:.
-            // An end rect without a real size (XCBInvalidRect's 0xffff, or
-            // a size cast from a negative value) must not become the
-            // window's size: shadows are allocated from it.  Ask X instead.
-            if (URSShadowSizeIsKnown(finalRect.size.width, finalRect.size.height)) {
-                cw.x = finalRect.position.x;
-                cw.y = finalRect.position.y;
-                cw.width = finalRect.size.width;
-                cw.height = finalRect.size.height;
-            } else {
-                [self refreshGeometryForWindow:cw];
-            }
+            destX = cw.x;
+            destY = cw.y;
+            destW = fmax(1.0, (double)cw.width);
+            destH = fmax(1.0, (double)cw.height);
         }
     }
     
