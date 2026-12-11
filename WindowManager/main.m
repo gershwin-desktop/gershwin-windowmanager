@@ -87,12 +87,11 @@ int main(int argc, const char * argv[])
             printf("Usage: %s [options]\n\n", argv[0]);
             printf("Options:\n");
             printf("  -dc, --disable-compositing  Disable XRender compositing\n");
-            printf("  --replace           Replace the running window manager\n");
             printf("  -h, --help          Show this help message\n\n");
             printf("By default, windows use XRender compositing for transparency effects.\n");
             printf("Use -dc to force traditional direct rendering mode.\n");
-            printf("Without --replace, a running window manager is only replaced after asking\n");
-            printf("(from a terminal the program exits with an error instead).\n");
+            printf("A newly started WindowManager takes over from the window manager running\n");
+            printf("on the display; --replace is accepted and changes nothing.\n");
             return 0;
         }
         BOOL enableCompositing = commandLine.compositingEnabled;
@@ -107,7 +106,6 @@ int main(int argc, const char * argv[])
         UROSWMApplication *app = [UROSWMApplication sharedApplication];
         URSHybridEventHandler *hybridHandler = [[URSHybridEventHandler alloc] init];
         hybridHandler.compositingRequested = enableCompositing;
-        hybridHandler.replaceRequested = commandLine.replaceRequested;
 
         // Initialize TitleBar settings - height will be queried from GSTheme below (source: AppearanceMetrics.h)
         TitleBarSettingsService *settings = [TitleBarSettingsService sharedInstance];

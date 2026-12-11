@@ -23,30 +23,18 @@ int main(int argc, char **argv)
   START_SET("URSCommandLine")
     URSCommandLine *plain = parse(NULL, NULL);
     PASS(plain.compositingEnabled, "compositing is on by default");
-    PASS(!plain.replaceRequested, "an existing window manager is not replaced by default");
     PASS(!plain.helpRequested, "no help by default");
 
-    PASS(parse("--replace", NULL).replaceRequested, "--replace asks to replace");
-    PASS(parse("--replace", NULL).compositingEnabled, "--replace leaves compositing on");
     PASS(!parse("-dc", NULL).compositingEnabled, "-dc turns compositing off");
     PASS(!parse("--disable-compositing", NULL).compositingEnabled, "long form turns compositing off");
-
-    URSCommandLine *both = parse("-dc", "--replace");
-    PASS(!both.compositingEnabled && both.replaceRequested,
-         "-dc before --replace keeps both");
     PASS(parse("--help", NULL).helpRequested, "--help asks for help");
-    PASS(!parse("-replace", NULL).replaceRequested, "only the double-dash spelling counts");
-  END_SET("URSCommandLine")
 
-  START_SET("takeover")
-    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: NO fromTerminal: NO]
-         == URSTakeoverProceed, "a free screen is taken without asking");
-    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: YES fromTerminal: YES]
-         == URSTakeoverRefuse, "from a terminal a running manager is not replaced unasked");
-    PASS([URSCommandLine takeoverActionWithReplaceRequested: NO otherManagerRunning: YES fromTerminal: NO]
-         == URSTakeoverAsk, "from a launcher the user is asked");
-    PASS([URSCommandLine takeoverActionWithReplaceRequested: YES otherManagerRunning: YES fromTerminal: NO]
-         == URSTakeoverProceed, "--replace needs no question");
-  END_SET("takeover")
+    /* A new WindowManager always takes over, so --replace, which scripts
+       written for other window managers pass, changes nothing. */
+    URSCommandLine *replacing = parse("--replace", NULL);
+    PASS(replacing.compositingEnabled && !replacing.helpRequested,
+         "--replace changes nothing");
+    PASS(!parse("--replace", "-dc").compositingEnabled, "and options after it still count");
+  END_SET("URSCommandLine")
   return 0;
 }

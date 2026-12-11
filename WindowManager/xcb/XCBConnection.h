@@ -189,7 +189,13 @@
 - (void) addDamagedRegion:(XCBRegion*) damagedRegion;
 - (void) borderClickedForFrameWindow:(XCBFrame*)aFrame withEvent:(xcb_button_press_event_t*)anEvent;
 - (void)drawAllTitleBarsExcept:(XCBTitleBar *)aTitileBar;
-- (BOOL) registerAsWindowManager:(BOOL)replace screenId:(uint32_t)screenId selectionWindow:(XCBWindow*)selectionWindow;
+// Takes the screen over from the window manager that has it, if any, by the
+// ICCCM 2.8 manager selection WM_Sn, and redirects the root's children.
+// NO when the screen could not be taken.
+- (BOOL)becomeWindowManagerOfScreen:(uint32_t)screenId selectionWindow:(XCBWindow *)selectionWindow;
+// An event read while the takeover waited, oldest first, or NULL.  The
+// caller frees it.
+- (xcb_generic_event_t *)nextDeferredEvent;
 
 /*** ACCESSORS ***/
 

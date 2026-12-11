@@ -1,0 +1,24 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+
+# The unit under test (URSCompositingManager.m) is #included directly into
+# support/animationsettle_unit.m, giving the test access to the private URSCompositeWindow
+# class.  Its collaborators are linked as separate objects, taken from
+# WindowManager/Sources.make minus main.m and URSCompositingManager.m
+# (already pulled in via the #include).
+ADDITIONAL_INCLUDE_DIRS += -I../WindowManager -I../WindowManager/xcb \
+	-I../WindowManager/xcb/services -I../WindowManager/xcb/enums \
+	-I../WindowManager/xcb/utils
+
+include ../WindowManager/Sources.make
+WM_COLLABORATORS = $(addprefix ../WindowManager/, \
+	$(filter-out main.m URSCompositingManager.m,$(WINDOWMANAGER_OBJC_FILES)))
+
+animationsettle_OBJC_FILES += support/animationsettle_unit.m $(WM_COLLABORATORS)
+
+# animationsettle.m (Testing.h/PASS) stays non-ARC on purpose - see its header
+# comment.  Everything it calls into (the unit under test and its
+# collaborators) needs the same ARC mode as the real WindowManager build.
+ARCFLAGS = -std=c99 -fobjc-arc -fblocks -D_GNU_SOURCE
+$(foreach f,$(WM_COLLABORATORS) support/animationsettle_unit.m,$(eval $(f)_FILE_FLAGS += $(ARCFLAGS)))
+
+ADDITIONAL_TOOL_LIBS += -lgnustep-gui $(WINDOWMANAGER_LIBS)

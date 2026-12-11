@@ -22,7 +22,6 @@ WindowManager/
 │   ├── XCBScreen.h/m               Screen geometry and root window
 │   ├── XCBVisual.h/m               Visual/depth selection
 │   ├── XCBCursor.h/m               Cursor management
-│   ├── XCBSelection.h/m            X11 selection ownership (WM_Sn)
 │   ├── XCBRegion.h/m               XFixes region wrapper
 │   ├── XCBShape.h/m                X11 Shape extension (rounded corners)
 │   ├── XCBReply.h/m                Base class for XCB reply wrappers

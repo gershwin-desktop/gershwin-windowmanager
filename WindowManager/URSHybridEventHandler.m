@@ -10,7 +10,6 @@
 //
 
 #import "URSHybridEventHandler.h"
-#import "URSCommandLine.h"
 #import "URSDrawerController.h"
 #import "URSPopoverController.h"
 #import "URSDisplayController.h"
@@ -67,6 +66,8 @@
 @interface URSHybridEventHandler () <URSXCBEventProcessing>
 // Read end of the pipe a termination signal writes to; -1 while unset.
 @property (assign, nonatomic) int terminationReadFD;
+// Set once -cleanupBeforeExit has given the screen back.
+@property (assign, nonatomic) BOOL cleanedUpBeforeExit;
 @end
 
 @implementation URSHybridEventHandler
@@ -208,7 +209,6 @@ static CGFloat WMLastScaleFactor = 1.0;
 @synthesize windowSwitcher;
 @synthesize compositingManager;
 @synthesize compositingRequested;
-@synthesize replaceRequested;
 @synthesize focusManager;
 @synthesize keyboardManager;
 @synthesize workareaManager;
@@ -476,47 +476,12 @@ static CGFloat WMLastScaleFactor = 1.0;
 
 #pragma mark - Original URSEventHandler Methods (Preserved)
 
-// A double click on the application has no terminal to report on, and the
-// user who started it most likely wants it to take over.
-- (BOOL)askToReplaceRunningWindowManager
-{
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = NSLocalizedString(@"Another window manager is running", @"");
-    alert.informativeText = NSLocalizedString(@"Do you want to replace it with WindowManager?", @"");
-    [alert addButtonWithTitle:NSLocalizedString(@"Replace", @"")];
-    [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"")];
-    return [alert runModal] == NSAlertFirstButtonReturn;
-}
-
+// A newly started WindowManager always takes the display over; the window
+// manager running there hands over as ICCCM 2.8 describes, see
+// -[XCBConnection becomeWindowManagerOfScreen:selectionWindow:].
 - (BOOL)registerAsWindowManager
 {
     XCBScreen *screen = [[connection screens] objectAtIndex:0];
-
-    if (!self.replaceRequested) {
-        // Only one client can hold SubstructureRedirect on the root window; a
-        // refused request means a window manager runs, which must not be
-        // taken over unless the user asked for it.  Holding the redirect here
-        // is harmless as the registration below wants it as well.
-        uint32_t redirectMask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
-        BOOL otherRunning = ![[screen rootWindow] changeAttributes:&redirectMask
-                                                          withMask:XCB_CW_EVENT_MASK
-                                                           checked:YES];
-        switch ([URSCommandLine takeoverActionWithReplaceRequested:NO
-                                               otherManagerRunning:otherRunning
-                                                      fromTerminal:isatty(STDIN_FILENO) != 0]) {
-        case URSTakeoverProceed:
-            break;
-        case URSTakeoverRefuse:
-            fprintf(stderr, "WindowManager: another window manager is already running; use --replace to replace it\n");
-            exit(EXIT_FAILURE);
-        case URSTakeoverAsk:
-            if (![self askToReplaceRunningWindowManager]) {
-                exit(EXIT_SUCCESS);
-            }
-            self.replaceRequested = YES;
-            break;
-        }
-    }
 
     XCBVisual *visual = [[XCBVisual alloc] initWithVisualId:[screen screen]->root_visual];
     [visual setVisualTypeForScreen:screen];
@@ -538,16 +503,7 @@ static CGFloat WMLastScaleFactor = 1.0;
     [selectionManagerWindow setSkipPager:YES];
     [selectionManagerWindow setDecorated:NO];
 
-    //NSLog(@"[WindowManager] Attempting to become WM (replace existing if needed)...");
-    BOOL registered = [connection registerAsWindowManager:YES screenId:0 selectionWindow:selectionManagerWindow];
-
-    if (!registered) {
-        //NSLog(@"[WindowManager] Existing WM detected; trying to replace it");
-        registered = [connection registerAsWindowManager:NO screenId:0 selectionWindow:selectionManagerWindow];
-    }
-
-    if (!registered) {
-        NSLog(@"[WindowManager] Could not acquire WM ownership even after replace attempt");
+    if (![connection becomeWindowManagerOfScreen:0 selectionWindow:selectionManagerWindow]) {
         return NO;
     }
 
@@ -1042,6 +998,15 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
     NSUInteger eventsProcessed = 0;
     const NSUInteger maxEventsPerCall = 50; // Limit to prevent CPU hogging
     BOOL moreEventsAvailable = NO;
+
+    // Events read while the takeover waited for the previous window manager
+    // came before anything still queued.
+    xcb_generic_event_t *deferred;
+    while ((deferred = [connection nextDeferredEvent]) != NULL) {
+        [self processXCBEvent:deferred];
+        free(deferred);
+        needFlush = YES;
+    }
 
     // Use xcb_poll_for_event (non-blocking) instead of xcb_wait_for_event (blocking).
     // The limit is checked first: polling takes the event off the queue, and
@@ -2984,6 +2949,14 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
 
 - (void)cleanupBeforeExit
 {
+    // Replaced, signalled and quitting all end here and then in
+    // -applicationWillTerminate:.  A second pass would take the windows the
+    // next window manager framed in the meantime back out of its frames.
+    if (self.cleanedUpBeforeExit) {
+        return;
+    }
+    self.cleanedUpBeforeExit = YES;
+
     //NSLog(@"[WindowManager] ========== Starting comprehensive cleanup ==========");
     
     @try {

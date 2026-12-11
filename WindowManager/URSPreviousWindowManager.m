@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static NSString *URSReadLink(NSString *linkPath)
@@ -21,6 +22,15 @@ static NSString *URSReadLink(NSString *linkPath)
     return [NSString stringWithUTF8String:buffer];
 }
 
+NSString *URSExecutablePathFromLink(NSString *link)
+{
+    static NSString *const replacedSuffix = @" (deleted)";
+    if ([link hasSuffix:replacedSuffix]) {
+        return [link substringToIndex:[link length] - [replacedSuffix length]];
+    }
+    return link;
+}
+
 NSString *URSExecutablePathForProcess(pid_t pid)
 {
     // Linux procfs names it exe, the BSD procfs file.
@@ -28,6 +38,7 @@ NSString *URSExecutablePathForProcess(pid_t pid)
     if (!linked) {
         linked = URSReadLink([NSString stringWithFormat:@"/proc/%d/file", (int)pid]);
     }
+    linked = URSExecutablePathFromLink(linked);
     if (!linked) {
         return nil;
     }
@@ -38,20 +49,33 @@ NSString *URSExecutablePathForProcess(pid_t pid)
     return [NSString stringWithUTF8String:resolved];
 }
 
-pid_t URSPreviousWindowManagerToTerminate(pid_t ownerPID,
-                                          pid_t ownPID,
-                                          NSString *ownExecutable,
-                                          NSString *(^executableForPID)(pid_t pid))
+uid_t URSUserOfProcess(pid_t pid)
+{
+    // A process directory in procfs belongs to the user the process runs as.
+    struct stat info;
+    NSString *path = [NSString stringWithFormat:@"/proc/%d", (int)pid];
+    if (stat([path fileSystemRepresentation], &info) != 0) {
+        return (uid_t)-1;
+    }
+    return info.st_uid;
+}
+
+BOOL URSIsOwnWindowManagerInstance(pid_t ownerPID,
+                                   pid_t ownPID,
+                                   uid_t ownUser,
+                                   NSString *ownExecutable,
+                                   NSString *(^executableForPID)(pid_t pid),
+                                   uid_t (^userForPID)(pid_t pid))
 {
     if (ownerPID <= 0 || ownerPID == ownPID || ownExecutable == nil) {
-        return 0;
+        return NO;
     }
-    // Another window manager program quits by itself on SelectionClear; only
-    // a hung copy of ourselves is ours to put down.
-    if (![executableForPID(ownerPID) isEqualToString:ownExecutable]) {
-        return 0;
+    // Another user's session, even of this program, is not ours to end.
+    if (userForPID(ownerPID) != ownUser) {
+        return NO;
     }
-    return ownerPID;
+    // Another window manager program is replaced only on request.
+    return [executableForPID(ownerPID) isEqualToString:ownExecutable];
 }
 
 void URSTerminateProcess(pid_t pid)
