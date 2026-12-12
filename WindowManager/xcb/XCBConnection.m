@@ -1051,6 +1051,30 @@ static XCBConnection *sharedInstance;
     return window;
 }
 
+- (BOOL)clientOrdersItselfOnClick:(XCBWindow *)clientWindow
+{
+    XCBAtomService *atomService = [XCBAtomService sharedInstanceWithConnection:self];
+    xcb_atom_t ordersAtom = [atomService atomFromCachedAtomsWithKey:URSOrdersOnClickProperty];
+    if (ordersAtom == XCB_ATOM_NONE) {
+        ordersAtom = [atomService cacheAtom:URSOrdersOnClickProperty];
+    }
+    if (ordersAtom == XCB_ATOM_NONE) {
+        return NO;
+    }
+    xcb_get_property_cookie_t cookie = xcb_get_property(connection, 0, [clientWindow window],
+                                                         ordersAtom, XCB_ATOM_CARDINAL, 0, 1);
+    xcb_get_property_reply_t *reply = xcb_get_property_reply(connection, cookie, NULL);
+    if (!reply) {
+        return NO;
+    }
+    BOOL orders = NO;
+    if (reply->format == 32 && xcb_get_property_value_length(reply) >= 4) {
+        orders = *(uint32_t *)xcb_get_property_value(reply) != 0;
+    }
+    free(reply);
+    return orders;
+}
+
 - (BOOL)stillManages:(XCBWindow *)aWindow
 {
     return aWindow != nil && [self windowForXCBId:[aWindow window]] == aWindow;
@@ -3567,6 +3591,27 @@ static XCBConnection *sharedInstance;
     {
         frame = (XCBFrame *) [window parentWindow];
         clientWindow = [frame childWindowForKey:ClientWindow];
+    }
+
+    // A click into the content of an inactive window of an application that
+    // orders its windows itself is left to that application: the view under
+    // the pointer may want the window to stay where it is until the button
+    // comes up (an item dragged out of a window behind into the one in
+    // front), or for good once a drag starts.  Raising or focusing it here,
+    // on the press, would bring it forward before the application could say
+    // so.  Clicks on the title bar and the border still raise at once.
+    // The press arrives on the frame as well, with the client as the child
+    // the pointer is in.
+    BOOL pressInContent = clientWindow && frame &&
+        (window == clientWindow ||
+         (window == frame && anEvent->child == [clientWindow window]));
+    if (pressInContent &&
+        anEvent->detail == XCB_BUTTON_INDEX_1 &&
+        [self clientOrdersItselfOnClick:clientWindow]) {
+        window = nil;
+        clientWindow = nil;
+        frame = nil;
+        return;
     }
 
     // Always update _NET_ACTIVE_WINDOW to the client window, regardless of which

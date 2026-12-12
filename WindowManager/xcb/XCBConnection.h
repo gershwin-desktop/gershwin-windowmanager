@@ -28,6 +28,10 @@
 @class XCBWindow;
 @class EWMHService;
 @class XCBAtomService;
+
+/* Set by an application on a window it orders itself on click (see
+ * -clientOrdersItselfOnClick:). */
+#define URSOrdersOnClickProperty @"_GW_ORDERS_ON_CLICK"
 @class XCBRegion;
 @class URSLiveMiniatureController;
 
@@ -124,6 +128,11 @@
  * ends after its window was destroyed still runs its completion, which must
  * then leave the gone window alone. */
 - (BOOL)stillManages:(XCBWindow *)aWindow;
+/* YES when the client window carries _GW_ORDERS_ON_CLICK (CARDINAL, nonzero):
+ * its application brings the window forward and activates it itself when its
+ * content is clicked - on the press, or on the release when the view under
+ * the pointer asks to delay it, or not at all when a drag starts there. */
+- (BOOL)clientOrdersItselfOnClick:(XCBWindow *)clientWindow;
 - (int) flush;
 - (void) setNeedFlush:(BOOL) aNeedFlushChoice;
 - (XCBWindow *) createWindowWithDepth: (uint8_t) depth

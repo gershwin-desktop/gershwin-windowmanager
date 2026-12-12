@@ -45,6 +45,11 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
 - Windows destroyed while the compositor animates them (open, minimize,
   effect, close, id reuse): `gnustep-tests test-destroyanimation` (needs a
   live X server, `DISPLAY` set).
+- A click into the content of a window carrying `_GW_ORDERS_ON_CLICK` is left
+  to its application (GershwinBehaviors orders it on the press, or on the
+  release when the view asks to wait, so items can be dragged out of a window
+  behind); its title bar still raises: `gnustep-tests test-clickordering`
+  (needs a live X server with the WM running, clicks with XTest).
 - `test/` is a manual app (KillTest.app), not part of the automated suite.
 
 ## Branching
