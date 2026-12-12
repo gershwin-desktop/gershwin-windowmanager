@@ -120,6 +120,10 @@
 - (void) setWindowsMap:(NSMutableDictionary *)aWindowsMap;
 - (void) closeConnection;
 - (XCBWindow*) windowForXCBId:(xcb_window_t)anId;
+/* NO once the window was destroyed and unregistered.  An animation that
+ * ends after its window was destroyed still runs its completion, which must
+ * then leave the gone window alone. */
+- (BOOL)stillManages:(XCBWindow *)aWindow;
 - (int) flush;
 - (void) setNeedFlush:(BOOL) aNeedFlushChoice;
 - (XCBWindow *) createWindowWithDepth: (uint8_t) depth

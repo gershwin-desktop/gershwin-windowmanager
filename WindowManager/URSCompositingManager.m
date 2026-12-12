@@ -173,6 +173,10 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 /* Set while a window is closing: the picture must survive unmap/re-map so the
  * shrink+fade animation renders from the captured frame. */
 @property (assign, nonatomic) BOOL closeAnimating;
+// The X window was destroyed while it animated from content of its own (a
+// close snapshot or a named pixmap): the record lives on only until that
+// animation ends, and then goes (see finishAnimationForWindow:).
+@property (assign, nonatomic) BOOL windowGone;
 @property (assign, nonatomic) NSTimeInterval animationStart;
 @property (assign, nonatomic) NSTimeInterval animationDuration;
 @property (assign, nonatomic) XCBRect animationStartRect;
@@ -1517,7 +1521,14 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         return;
     }
     
-    if ([self findCWindow:windowId]) {
+    URSCompositeWindow *existing = [self findCWindow:windowId];
+    if (existing.windowGone) {
+        // X gave the id of a window still closing to a new one; the close
+        // animation of the old window ends here, the new one starts afresh.
+        [self finishAnimationForWindow:existing];
+        existing = [self findCWindow:windowId];
+    }
+    if (existing) {
         return; // Already added
     }
     if ([self.inputOnlyWindows containsObject:@(windowId)]) {
@@ -2015,6 +2026,9 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         [self.parentFrameCache removeAllObjects];
         return;
     }
+    if (destroyed) {
+        [self endAnimationsOfDestroyedWindow:window inGroup:group];
+    }
     xcb_xfixes_region_t damage = [self unionExtentsForCompositeWindows:group];
     if (damage != XCB_NONE) {
         [self addDamage:damage];
@@ -2031,6 +2045,38 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     // shadow pixels from the root buffer via the full-screen background fill.
     xcb_flush([self.connection connection]);
     [self performRepairNow];
+}
+
+// cleanupCompositeWindowGroup: leaves animating windows alone, for the sake
+// of a window whose child is destroyed while it opens.  A window destroyed
+// itself, or inside a destroyed window, has nothing left to paint from but
+// what the compositor kept of it: a close snapshot or a named pixmap lets
+// its animation play to the end, after which finishAnimationForWindow:
+// forgets it; any other animation ends now, so that what was to follow it
+// runs and the cleanup removes the window.  Kept, such a record never went
+// away when it was not painted any more, kept the animation timer running,
+// and handed its animation to the next window that got its id.
+- (void)endAnimationsOfDestroyedWindow:(xcb_window_t)window
+                               inGroup:(NSArray<NSNumber *> *)group {
+    BOOL topLevelGone = [self topLevelFrameForWindow:window] == window;
+    for (NSNumber *key in group) {
+        URSCompositeWindow *cw = self.cwindows[key];
+        if (!cw || !cw.animating) {
+            continue;
+        }
+        if (cw.windowId != window && !topLevelGone) {
+            continue;
+        }
+        cw.viewable = NO;
+        BOOL ownContent = cw.picture != XCB_NONE &&
+            (cw.snapshotPixmap != XCB_NONE ||
+             (cw.keepsContentAfterUnmap && cw.namedPixmap != XCB_NONE));
+        if (ownContent) {
+            cw.windowGone = YES;
+        } else {
+            [self finishAnimationForWindow:cw];
+        }
+    }
 }
 
 - (void)removeWindow:(xcb_window_t)windowId {
@@ -2539,6 +2585,11 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 
 - (void)mapWindow:(xcb_window_t)windowId {
     URSCompositeWindow *cw = [self findCWindow:windowId];
+    if (cw.windowGone) {
+        // Same as in addWindow: - a new window under a reused id.
+        [self finishAnimationForWindow:cw];
+        cw = [self findCWindow:windowId];
+    }
     if (!cw) {
         [self addWindow:windowId];
         cw = [self findCWindow:windowId];
@@ -4683,6 +4734,19 @@ static const double URSProjectiveEdgeMargin = 0.25;
     if (cw.animationCompletion) {
         cw.animationCompletion();
         cw.animationCompletion = nil;
+    }
+
+    if (cw.windowGone) {
+        // Its X window was destroyed while this animation played; it only
+        // stayed for the animation (see endAnimationsOfDestroyedWindow:).
+        [self freeWindowData:cw delete:YES];
+        NSNumber *key = @(cw.windowId);
+        if (self.cwindows[key] == cw) {
+            [self.cwindows removeObjectForKey:key];
+            [self.shapePaths removeObjectForKey:key];
+        }
+        [self.parentFrameCache removeObjectForKey:key];
+        self.stackingOrderDirty = YES;
     }
 
     [self damageScreen];

@@ -1051,6 +1051,11 @@ static XCBConnection *sharedInstance;
     return window;
 }
 
+- (BOOL)stillManages:(XCBWindow *)aWindow
+{
+    return aWindow != nil && [self windowForXCBId:[aWindow window]] == aWindow;
+}
+
 - (int)flush
 {
     int flushResult = xcb_flush(connection);
@@ -2870,6 +2875,11 @@ static XCBConnection *sharedInstance;
         if (frame != nil) {
             [frame setCloseAnimating: NO];
         }
+        /* The client destroyed its window while the close played: then
+         * handleDestroyNotify: has torn the frame down already. */
+        if (frame != nil && ![self stillManages:frame]) {
+            return;
+        }
         if (clientWindow != nil) {
             [self releaseClientWindow:clientWindow toRootAt:[frame windowRect].position];
         }
@@ -3397,6 +3407,10 @@ static XCBConnection *sharedInstance;
                                          toRect:restoredRect
                                        duration:0.22
                                      completion:^{
+                    // Destroyed while it shrank: nothing to resize.
+                    if (![self stillManages:frame]) {
+                        return;
+                    }
                     [frame programmaticResizeToRect:restoredRect];
                     [frame setIsMaximized:NO];
                     [frame updateAllResizeZonePositions];
@@ -3454,6 +3468,10 @@ static XCBConnection *sharedInstance;
                                        duration:0.22
                                            fade:NO
                                      completion:^{
+                // Destroyed while it grew: nothing to resize.
+                if (![self stillManages:frame]) {
+                    return;
+                }
                 [frame programmaticResizeToRect:targetRect];
                 [frame setIsMaximized:YES];
                 [titleBar drawTitleBarComponents];
@@ -4401,6 +4419,10 @@ static XCBConnection *sharedInstance;
     void (^hideWindows)(void) = ^{
                     // A window the Dock shows live stays mapped.
                     if ([self.liveMiniatures minimizeDidEndForFrame:frame client:clientWindow]) {
+                        return;
+                    }
+                    // Destroyed on its way to the Dock: nothing to hide.
+                    if (![self stillManages:(frame != nil ? (XCBWindow *)frame : clientWindow)]) {
                         return;
                     }
                     if (frame != nil) {

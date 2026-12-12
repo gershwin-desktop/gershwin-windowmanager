@@ -42,6 +42,9 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
 - Title bar button press tracking: `gnustep-tests test-titlebarpress` (headless).
 - Grow box drag zone geometry: `gnustep-tests test-growbox` (headless).
 - Dialogs kept above the window they belong to (WM_TRANSIENT_FOR): `gnustep-tests test-transientstack` (headless).
+- Windows destroyed while the compositor animates them (open, minimize,
+  effect, close, id reuse): `gnustep-tests test-destroyanimation` (needs a
+  live X server, `DISPLAY` set).
 - `test/` is a manual app (KillTest.app), not part of the automated suite.
 
 ## Branching

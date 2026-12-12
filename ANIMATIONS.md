@@ -95,6 +95,12 @@ tears down the frame (reparents the already-unmapped client to root,
 undecorates, unregisters, destroys the frame).  A window without a prepared
 close animation is torn down immediately on unmap, as before.
 
+A client may destroy its window while the close plays (or while the window
+opens, minimizes or zooms).  A closing window keeps painting from its
+snapshot until the animation ends and is forgotten then; any other animation
+ends at once, so its completion runs.  Completions leave a frame alone that
+`handleDestroyNotify:` already tore down (`-[XCBConnection stillManages:]`).
+
 ## Workspace (producer)
 
 - Files:

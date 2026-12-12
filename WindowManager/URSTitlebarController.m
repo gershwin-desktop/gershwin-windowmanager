@@ -461,6 +461,10 @@ static const NSTimeInterval URSZoomAnimationDuration = 0.22;
          clientWindow:(XCBWindow *)clientWindow
             maximized:(BOOL)maximized
 {
+    // A zoom ends after its animation, by which time the window may be gone.
+    if (![self.connection stillManages:frame]) {
+        return;
+    }
     [frame programmaticResizeToRect:rect];
     [frame setIsMaximized:maximized];
 
