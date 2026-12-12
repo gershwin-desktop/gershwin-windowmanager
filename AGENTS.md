@@ -41,6 +41,7 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
 - Wobbly window model: `gnustep-tests test-wobbly` (headless).
 - Title bar button press tracking: `gnustep-tests test-titlebarpress` (headless).
 - Grow box drag zone geometry: `gnustep-tests test-growbox` (headless).
+- Dialogs kept above the window they belong to (WM_TRANSIENT_FOR): `gnustep-tests test-transientstack` (headless).
 - `test/` is a manual app (KillTest.app), not part of the automated suite.
 
 ## Branching

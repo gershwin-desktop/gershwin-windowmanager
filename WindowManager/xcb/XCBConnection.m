@@ -7,6 +7,7 @@
 //
 
 #import "XCBConnection.h"
+#import "URSTransientStacking.h"
 #import "EWMHService.h"
 #import "XCBFrame.h"
 #import "URSPreviousWindowManager.h"
@@ -690,6 +691,8 @@ static XCBConnection *sharedInstance;
     // the transient loop above.
     [self reassertAboveFramesForPid:fpid];
 
+    [self keepTransientFramesAboveTheirOwners];
+
     // Windows kept directly below another (drawers below their parent's
     // frame) go back there after whatever the loops above raised.
     for (XCBWindow *aWindow in [windowsMap allValues])
@@ -718,6 +721,75 @@ static XCBConnection *sharedInstance;
 // otherwise trigger restackDockWindowsAbove) can re-assert its own
 // application's palettes above itself immediately, using its own already
 // known pid instead of waiting on focus.
+// A framed window transient for another framed window (a dialog of a
+// non-GNUstep program, QGIS's Measure tool) goes back above its owner's
+// frame when it fell under it: the loops above raise only unframed
+// transients, so a click into the owner buried the dialog.
+- (void)keepTransientFramesAboveTheirOwners
+{
+    NSMutableDictionary<NSNumber *, XCBFrame *> *frameOfClient = [NSMutableDictionary dictionary];
+    for (XCBWindow *aWindow in [windowsMap allValues]) {
+        if (![aWindow isKindOfClass:[XCBFrame class]] || ![aWindow isMapped]) continue;
+        XCBWindow *aClient = [(XCBFrame *)aWindow childWindowForKey:ClientWindow];
+        if (aClient) [frameOfClient setObject:(XCBFrame *)aWindow forKey:@([aClient window])];
+    }
+    if ([frameOfClient count] < 2) return;
+
+    // One round trip for all of them: this runs on every raise.
+    NSArray<NSNumber *> *clients = [frameOfClient allKeys];
+    xcb_get_property_cookie_t *cookies = calloc([clients count], sizeof(xcb_get_property_cookie_t));
+    if (!cookies) return;
+    for (NSUInteger i = 0; i < [clients count]; i++) {
+        cookies[i] = xcb_get_property(connection, 0, [[clients objectAtIndex:i] unsignedIntValue],
+                                      XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WINDOW, 0, 1);
+    }
+    NSMutableDictionary<NSNumber *, NSNumber *> *ownerOf = [NSMutableDictionary dictionary];
+    for (NSUInteger i = 0; i < [clients count]; i++) {
+        xcb_get_property_reply_t *reply = xcb_get_property_reply(connection, cookies[i], NULL);
+        if (!reply) continue;
+        if (reply->type == XCB_ATOM_WINDOW && reply->format == 32
+            && xcb_get_property_value_length(reply) >= 4) {
+            xcb_window_t owner = *(xcb_window_t *)xcb_get_property_value(reply);
+            NSNumber *client = [clients objectAtIndex:i];
+            if (owner != XCB_NONE && owner != [client unsignedIntValue]
+                && [frameOfClient objectForKey:@(owner)]) {
+                [ownerOf setObject:@(owner) forKey:client];
+            }
+        }
+        free(reply);
+    }
+    free(cookies);
+    if ([ownerOf count] == 0) return;
+
+    // Decide on frames, the windows the server stacks.
+    NSMutableDictionary<NSNumber *, NSNumber *> *ownerFrameOf = [NSMutableDictionary dictionary];
+    for (NSNumber *client in ownerOf) {
+        [ownerFrameOf setObject:@([[frameOfClient objectForKey:[ownerOf objectForKey:client]] window])
+                         forKey:@([[frameOfClient objectForKey:client] window])];
+    }
+    NSMutableSet<NSNumber *> *frameIds = [NSMutableSet setWithArray:[ownerFrameOf allKeys]];
+    [frameIds addObjectsFromArray:[ownerFrameOf allValues]];
+    NSArray<NSNumber *> *moves = URSTransientsToStackAboveOwners(
+        ownerFrameOf, [self currentStackingOrderForWindowIds:[frameIds allObjects]]);
+    if ([moves count] == 0) return;
+
+    Class compositorClass = NSClassFromString(@"URSCompositingManager");
+    id<URSCompositingManaging> compositor = nil;
+    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
+        compositor = [compositorClass performSelector:@selector(sharedManager)];
+    }
+    for (NSNumber *frameId in moves) {
+        uint32_t values[2] = { [[ownerFrameOf objectForKey:frameId] unsignedIntValue],
+                               XCB_STACK_MODE_ABOVE };
+        xcb_configure_window(connection, [frameId unsignedIntValue],
+                             XCB_CONFIG_WINDOW_SIBLING | XCB_CONFIG_WINDOW_STACK_MODE, values);
+        if (compositor && [compositor respondsToSelector:@selector(markStackingOrderDirtyForWindow:)]) {
+            [compositor markStackingOrderDirtyForWindow:[frameId unsignedIntValue]];
+        }
+    }
+    [self flush];
+}
+
 - (void)reassertAboveFramesForPid:(uint32_t)pid
 {
     if (pid == 0) return;

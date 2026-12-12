@@ -111,6 +111,7 @@
 - (void) unregisterWindow:(XCBWindow *) aWindow;
 - (void) restackDockWindowsAbove;
 - (void) reassertAboveFramesForPid:(uint32_t)pid;
+- (void) keepTransientFramesAboveTheirOwners;
 - (void) lowerNormalWindowBeneathAllPeers:(XCBWindow *)aWindow;
 - (void) lowerNormalWindowAboveDesktop:(XCBWindow *)aWindow;
 - (void) noteClientContentDamage:(xcb_window_t)windowId
