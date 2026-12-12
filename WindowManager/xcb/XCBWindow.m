@@ -1112,8 +1112,13 @@
     [connection setExpectedFocusTimestamp:[connection currentTime]];
 
     // ALWAYS set input focus, regardless of hasInputHint
-    // This ensures we can type in the window even if hints are incorrect
-    [self setInputFocus:XCB_INPUT_FOCUS_PARENT time:[connection currentTime]];
+    // This ensures we can type in the window even if hints are incorrect.
+    // Stamped with the server's own time: the X server ignores a request
+    // older than the last focus change, and the connection's currentTime is
+    // the time of the last event that set it (a close button press, a key),
+    // older than any focus a client took itself or a closed window reverted
+    // since.  The window then showed as active but never got the keys.
+    [self setInputFocus:XCB_INPUT_FOCUS_PARENT time:XCB_CURRENT_TIME];
 
     // Always update _NET_ACTIVE_WINDOW to this window first.  For apps that don't
     // support WM_TAKE_FOCUS (e.g. Chrome, Qt apps) this is the only place that
