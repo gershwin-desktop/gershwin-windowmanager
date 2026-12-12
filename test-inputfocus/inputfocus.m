@@ -6,7 +6,9 @@
 
 // A click on Menu.app's bar gave that window the focus although it uses
 // ICCCM's No Input model (WM_HINTS input False, no WM_TAKE_FOCUS), so the
-// frontmost application lost the focus and hid its palettes.  Headless.
+// frontmost application lost the focus and hid its palettes.  After the
+// last window closed the focus stayed None, where the X server drops every
+// key, global shortcuts included.  Headless.
 // Run with:  gnustep-tests test-inputfocus
 
 #import <Foundation/Foundation.h>
@@ -25,6 +27,11 @@ int main(void)
        "Locally Active gets the focus");
   PASS(URSWindowAcceptsInputFocus(NO, YES),
        "Globally Active (GNUstep's windows) is focused through WM_TAKE_FOCUS");
+
+  PASS(URSFallbackFocusTarget(XCB_NONE) == XCB_INPUT_FOCUS_POINTER_ROOT,
+       "With no window left the keys go to the window under the pointer, never None");
+  PASS(URSFallbackFocusTarget(0x400026) == 0x400026,
+       "With no window left the desktop window takes the keys");
 
   [arp release];
   return 0;

@@ -5,6 +5,7 @@
  */
 
 #import "URSShowDesktopController.h"
+#import "URSInputFocusPolicy.h"
 #import "URSShowDesktopLayout.h"
 #import "URSGlobalKey.h"
 #import "URSHotCorner.h"
@@ -279,8 +280,7 @@ static const CGFloat URSShowDesktopSliverShare = 0.015;
 - (void)focusDesktop {
     xcb_window_t desktop = [self.focusManager desktopWindowCandidateExcluding:XCB_NONE];
     xcb_set_input_focus([self.connection connection], XCB_INPUT_FOCUS_POINTER_ROOT,
-                        desktop != XCB_NONE ? desktop : XCB_INPUT_FOCUS_POINTER_ROOT,
-                        XCB_CURRENT_TIME);
+                        URSFallbackFocusTarget(desktop), XCB_CURRENT_TIME);
     [self.connection flush];
 }
 

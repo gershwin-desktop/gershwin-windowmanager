@@ -7,6 +7,7 @@
 //
 
 #import "URSFocusManager.h"
+#import "URSInputFocusPolicy.h"
 #import "URSProfiler.h"
 #import "XCBScreen.h"
 #import "XCBAttributesReply.h"
@@ -121,13 +122,16 @@
         targetId = [self anyFocusableWindowExcluding:removedClientId];
     }
 
-    if (targetId == XCB_NONE) {
-        URS_PROFILE_END(focusResolve);
-        return;
-    }
-
-    XCBWindow *targetWindow = [self windowForClientWindowId:targetId];
+    XCBWindow *targetWindow = targetId != XCB_NONE ? [self windowForClientWindowId:targetId] : nil;
     if (!targetWindow) {
+        /* The closed window was the last one: the X server reverted the
+           focus to None, where every key is lost, the desktop's global
+           shortcuts included. */
+        xcb_set_input_focus([self.connection connection], XCB_INPUT_FOCUS_POINTER_ROOT,
+                            URSFallbackFocusTarget(XCB_NONE), XCB_CURRENT_TIME);
+        [self.connection flush];
+        self.lastFocusedWindowId = XCB_NONE;
+        [self refreshAppKitActivationState];
         URS_PROFILE_END(focusResolve);
         return;
     }
