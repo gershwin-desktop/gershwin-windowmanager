@@ -98,6 +98,14 @@ static CGFloat WMLastScaleFactor = 1.0;
   CGFloat factor = [[NSUserDefaults standardUserDefaults] floatForKey:@"GSScaleFactor"];
   if (factor == 0.0)
     factor = 1.0;
+
+  if (factor == WMLastScaleFactor)
+    {
+      return;
+    }
+
+  WMLastScaleFactor = factor;
+  [self applyScaleFactor:factor];
 }
 
 - (void)reassertRootWindowProperties
@@ -126,6 +134,10 @@ static CGFloat WMLastScaleFactor = 1.0;
 {
   [[TitleBarSettingsService sharedInstance] setScaleFactor:factor];
   [self redecorateManagedWindows];
+  /* The frames got their cursors above; the root window and the
+   * Xcursor.size that applications which are not GNUstep read are not
+   * frames. */
+  [[URSPointerCursor sharedPointerCursor] outputScalesChanged];
 }
 
 /* The theme was switched under the running window manager.  Every number the
