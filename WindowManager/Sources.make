@@ -38,6 +38,7 @@ WINDOWMANAGER_OBJC_FILES = \
 		URSLiveMiniatureLayout.m \
 		URSSequenceWatch.m \
 		URSTransparencyProbe.m \
+		URSCompositorSelection.m \
 		URSLiveMiniatureController.m \
 		URSSheetLayout.m \
 		URSAttachmentSlideEffect.m \

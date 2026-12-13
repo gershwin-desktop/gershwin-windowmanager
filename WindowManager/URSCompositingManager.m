@@ -16,6 +16,7 @@
 #import "URSImageUpload.h"
 #import "URSShapePath.h"
 #import "URSTransparencyProbe.h"
+#import "URSCompositorSelection.h"
 #import "URSShadowOverrides.h"
 #import "URSProfiler.h"
 #import "URSHoldLastFrameEffect.h"
@@ -245,6 +246,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 
 @property (strong, nonatomic) XCBConnection *connection;
 @property (assign, nonatomic) xcb_window_t overlayWindow;
+@property (strong, nonatomic) URSCompositorSelection *compositorSelection;
 @property (assign, nonatomic) xcb_window_t outputWindow;         // Child of overlay for actual rendering
 @property (assign, nonatomic) xcb_render_picture_t rootPicture;
 @property (assign, nonatomic) xcb_render_picture_t rootBuffer;   // Double buffer
@@ -1050,6 +1052,14 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         // adding them cannot paint the screen half done.
         self.compositingActive = YES;
         self.paintingHeld = YES;
+
+        // Tells applications that windows with an alpha channel get blended
+        // now, so they may create them (GNUstep, GTK and Qt all ask).
+        self.compositorSelection = [[URSCompositorSelection alloc]
+            initWithConnection:[self.connection connection] root:self.rootWindow screen:0];
+        if (![self.compositorSelection claim]) {
+            NSLog(@"[CompositingManager] Another compositing manager owns _NET_WM_CM_S0");
+        }
 
         [self addAllWindows];
         //NSLog(@"[CompositingManager] Compositing activated successfully");
@@ -7018,6 +7028,9 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
 
         [self.transparencyProbe invalidate];
         self.transparencyProbe = nil;
+
+        [self.compositorSelection releaseSelection];
+        self.compositorSelection = nil;
         
         // Free damage regions
         if (self.allDamage != XCB_NONE) {
