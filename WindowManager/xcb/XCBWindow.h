@@ -209,6 +209,11 @@ typedef NS_ENUM(NSInteger, WindowState)
 // to go (its frame may be marked as going); NO when another window was
 // closed in its place or the client is busy asking the user in a sheet.
 - (BOOL) close;
+// YES when the client zooms its window itself from the title bar button
+// (it lists _GNUSTEP_WM_ZOOM_WINDOW in WM_PROTOCOLS).
+- (BOOL) zoomsItself;
+// Asks the client to zoom its window, as its own zoom button would.
+- (void) askClientToZoom;
 - (void) restoreDimensionAndPosition;
 - (void) restoreFromIconified;
 - (void) destroy;

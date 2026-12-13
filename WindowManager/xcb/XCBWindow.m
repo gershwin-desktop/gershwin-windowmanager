@@ -889,6 +889,27 @@
     return YES;
 }
 
+- (BOOL) zoomsItself
+{
+    ICCCMService *icccmService = [ICCCMService sharedInstanceWithConnection:connection];
+    return [icccmService hasProtocol:[icccmService GNUstepZoomWindow] forWindow:self];
+}
+
+- (void) askClientToZoom
+{
+    XCBAtomService *atomService = [XCBAtomService sharedInstanceWithConnection:connection];
+    ICCCMService *icccmService = [ICCCMService sharedInstanceWithConnection:connection];
+    xcb_client_message_event_t event;
+    memset(&event, 0, sizeof(event));
+    event.response_type = XCB_CLIENT_MESSAGE;
+    event.format = 32;
+    event.window = window;
+    event.type = [atomService atomFromCachedAtomsWithKey:[icccmService WMProtocols]];
+    event.data.data32[0] = [atomService atomFromCachedAtomsWithKey:[icccmService GNUstepZoomWindow]];
+    event.data.data32[1] = XCB_CURRENT_TIME;
+    [connection sendEvent:(const char *)&event toClient:self propagate:NO];
+}
+
 - (BOOL)supportsCloseRequest
 {
     if (self.closeHandler != nil)

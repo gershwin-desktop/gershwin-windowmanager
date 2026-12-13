@@ -22,6 +22,8 @@
 @property (strong, nonatomic) NSString* WMHints;
 @property (strong, nonatomic) NSString* WMChangeState;
 @property (strong, nonatomic) NSString* WMClass;
+// Lets an application zoom its own window from the title bar button.
+@property (strong, nonatomic) NSString* GNUstepZoomWindow;
 
 + (id) sharedInstanceWithConnection:(XCBConnection*)aConnection;
 

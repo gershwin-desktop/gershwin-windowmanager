@@ -15,6 +15,7 @@ static NSString * const kCompoundTextAtom = @"COMPOUND_TEXT";
 @implementation ICCCMService
 
 @synthesize WMDeleteWindow;
+@synthesize GNUstepZoomWindow;
 @synthesize WMProtocols;
 @synthesize atomsArray;
 @synthesize WMName;
@@ -46,6 +47,7 @@ static NSString * const kCompoundTextAtom = @"COMPOUND_TEXT";
     WMHints = @"WM_HINTS";
     WMChangeState = @"WM_CHANGE_STATE";
     WMClass = @"WM_CLASS";
+    GNUstepZoomWindow = @"_GNUSTEP_WM_ZOOM_WINDOW";
     
     NSString* icccmAtoms[] =
     {
@@ -59,6 +61,7 @@ static NSString * const kCompoundTextAtom = @"COMPOUND_TEXT";
         WMHints,
         WMChangeState,
         WMClass,
+        GNUstepZoomWindow,
         kUTF8StringAtom,
         kCompoundTextAtom
     };
@@ -291,6 +294,7 @@ static NSString * const kCompoundTextAtom = @"COMPOUND_TEXT";
 - (void) dealloc
 {
     WMDeleteWindow = nil;
+    GNUstepZoomWindow = nil;
     WMProtocols = nil;
     WMName = nil;
     atomsArray = nil;

@@ -7,6 +7,7 @@
 //
 
 #import "URSTitlebarController.h"
+#import "URSZoomPlan.h"
 #import "URSProfiler.h"
 #import "URSThemeIntegration.h"
 #import "URSCompositingManager.h"
@@ -388,7 +389,16 @@ static const NSTimeInterval URSZoomAnimationDuration = 0.22;
 {
     XCBRect startRect = [frame windowRect];
 
-    if ([frame isMaximized]) {
+    URSZoomAction action = URSZoomActionForWindow(
+        [frame isMaximized], clientWindow != nil && [clientWindow zoomsItself]);
+    if (action == URSZoomActionAskClient) {
+        // The application picks the zoomed size and resizes the window
+        // itself; the window manager follows its configure requests.
+        [clientWindow askClientToZoom];
+        return;
+    }
+
+    if (action == URSZoomActionRestore) {
         XCBRect restoredRect = [frame oldRect];
 
         /* The window still shows its maximized content while it shrinks, so

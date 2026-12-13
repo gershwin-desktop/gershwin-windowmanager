@@ -1,0 +1,5 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+ADDITIONAL_INCLUDE_DIRS += -I../WindowManager
+# The plan is plain Foundation, built with ARC like the window manager
+zoomplan_OBJC_FILES += ../WindowManager/URSZoomPlan.m
+../WindowManager/URSZoomPlan.m_FILE_FLAGS += -fobjc-arc
