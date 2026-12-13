@@ -40,6 +40,29 @@ int URSCornerCut(int radius, int row)
     return (int)ceil(radius - halfChord - 0.5);
 }
 
+double URSCornerCoverage(double radius, int x, int y)
+{
+    // Samples per pixel side: enough steps of alpha that the edge shows no
+    // banding, and few enough to stay cheap for the corner pixels only.
+    enum { kSamples = 8 };
+    int i, j, inside = 0;
+
+    if (radius <= 0.0 || x < 0 || y < 0 || x >= radius || y >= radius) {
+        return 1.0;
+    }
+    for (j = 0; j < kSamples; j++) {
+        double dy = radius - (y + (j + 0.5) / kSamples);
+        for (i = 0; i < kSamples; i++) {
+            double dx = radius - (x + (i + 0.5) / kSamples);
+            // Samples past the circle's centre lie in the straight edges.
+            if (dx <= 0.0 || dy <= 0.0 || dx * dx + dy * dy <= radius * radius) {
+                inside++;
+            }
+        }
+    }
+    return (double)inside / (kSamples * kSamples);
+}
+
 static void addRun(NSMutableArray *rects, int x0, int x1, int y)
 {
     if (x1 > x0) {

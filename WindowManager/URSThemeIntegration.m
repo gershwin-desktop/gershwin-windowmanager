@@ -1589,25 +1589,29 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
             topR = [theme titlebarCornerRadius];
     }
 
-    // Zero out corner pixels for rounded top corners directly in the pixel buffer.
-    // Both corners use the same convention: dx ranges -(cr-1)...0 for the left,
-    // 0...cr-1 for the right, and dy ranges -(cr-1)...0. This ensures the arc
-    // shape is perfectly symmetric left-to-right (previously the left corner
-    // used dx∈{-cr,...,-1} while the right used dx∈{0,...,cr-1}, creating a
-    // 1-pixel offset that made the radius appear different in x vs y).
+    // Round the top corners in the pixel buffer: each corner pixel keeps
+    // the part of it inside the corner's circle, as premultiplied alpha, so
+    // the compositor shows a smooth circle, as wide as it is tall, on the
+    // same centre as the arc the theme strokes there.
     if (topR > 0) {
         int cr = (int)ceil((double)topR);
         for (int y = 0; y < cr && y < height; y++) {
             uint32_t *row = (uint32_t *)(bitmapData + y * bytesPerRow);
-            for (int x = 0; x < cr && x < width; x++) {
-                int dx = x - (cr - 1), dy = y - cr;
-                if (dx * dx + dy * dy > cr * cr)
-                    row[x] = 0;
-            }
-            for (int x = width - cr; x < width; x++) {
-                int dx = x - (width - cr), dy = y - cr;
-                if (dx * dx + dy * dy > cr * cr)
-                    row[x] = 0;
+            for (int x = 0; x < cr && x < width / 2; x++) {
+                double coverage = URSCornerCoverage(topR, x, y);
+                if (coverage >= 1.0) {
+                    continue;
+                }
+                int columns[2] = { x, width - 1 - x };
+                for (int side = 0; side < 2; side++) {
+                    uint32_t pixel = row[columns[side]];
+                    uint32_t scaled = 0;
+                    for (int shift = 0; shift < 32; shift += 8) {
+                        uint32_t channel = (pixel >> shift) & 0xff;
+                        scaled |= (uint32_t)lround(channel * coverage) << shift;
+                    }
+                    row[columns[side]] = scaled;
+                }
             }
         }
     }

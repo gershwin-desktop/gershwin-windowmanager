@@ -25,6 +25,14 @@ NSColor *URSWindowOutlineColor(void);
 // the line below can be put exactly on the pixels the shape keeps.
 int URSCornerCut(int radius, int row);
 
+// How much of the pixel in column x and row y of a top left rounded corner
+// (both counted from the outermost, 0) lies inside the corner's circle: a
+// circle of the radius, centred radius pixels in from both edges.  0 cuts
+// the pixel away, 1 keeps it whole.  Mirrored, the same serves the other
+// corners.  A compositor shows corners through this coverage as alpha, so
+// they come out smooth and as round as the cut of URSCornerCut.
+double URSCornerCoverage(double radius, int x, int y);
+
 // The pixels of the line along the left, top and right edge of a
 // titlebar's visible part (y up, whole pixels), as rectangles to fill: the
 // outermost pixels the shape keeps, following the corners URSCornerCut

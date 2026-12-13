@@ -146,6 +146,63 @@ int main(void)
          "a corner radius larger than the titlebar never draws outside it");
   END_SET("a tiny window")
 
+  START_SET("smooth corners")
+    // The compositor shows a titlebar's corners through its alpha: each
+    // corner pixel keeps the part of it that lies inside the corner's
+    // circle (radius r, centred r pixels in from both edges).
+    int r = 7;
+    BOOL symmetric = YES, monotonic = YES, bounded = YES, partial = NO;
+    double area = 0.0;
+    for (x = 0; x < r; x++)
+      for (y = 0; y < r; y++)
+        {
+          double c = URSCornerCoverage(r, x, y);
+          area += c;
+          if (c < 0.0 || c > 1.0) bounded = NO;
+          if (c > 0.05 && c < 0.95) partial = YES;
+          if (fabs(c - URSCornerCoverage(r, y, x)) > 1e-9) symmetric = NO;
+          if (x + 1 < r && URSCornerCoverage(r, x + 1, y) < c) monotonic = NO;
+          if (y + 1 < r && URSCornerCoverage(r, x, y + 1) < c) monotonic = NO;
+        }
+    PASS(bounded, "coverage lies between none and all of a pixel");
+    PASS(symmetric, "the corner is as wide as it is tall: a circle, no oval");
+    PASS(monotonic, "coverage grows towards the inside of the window");
+    PASS(partial, "pixels on the curve are partly covered, so the edge is smooth");
+    // Inside the corner square the circle covers a quarter disc
+    PASS(fabs(area - M_PI * r * r / 4.0) < 0.5,
+         "the covered area is a quarter of the circle's");
+    PASS(URSCornerCoverage(r, 0, 0) == 0.0,
+         "the outermost pixel is cut away");
+    PASS(URSCornerCoverage(r, r - 1, r - 1) == 1.0
+         && URSCornerCoverage(r, r, 0) == 1.0 && URSCornerCoverage(r, 0, r) == 1.0,
+         "pixels at the circle's centre and beyond the corner are kept whole");
+    PASS(URSCornerCoverage(0, 0, 0) == 1.0, "without a radius nothing is cut");
+    // At a scale factor of 1.5 the radius is 10.5 pixels
+    double big = 10.5, bigArea = 0.0;
+    BOOL bigSymmetric = YES;
+    for (x = 0; x < 11; x++)
+      for (y = 0; y < 11; y++)
+        {
+          bigArea += URSCornerCoverage(big, x, y);
+          if (fabs(URSCornerCoverage(big, x, y) - URSCornerCoverage(big, y, x)) > 1e-9)
+            bigSymmetric = NO;
+        }
+    // The 11 x 11 pixels hold the 10.5 x 10.5 corner square and a strip
+    // half a pixel wide along two of its sides, which is kept whole.
+    PASS(bigSymmetric && fabs(bigArea - (M_PI * big * big / 4.0 + 121.0 - big * big)) < 0.5,
+         "a fractional radius rounds a circle of that radius");
+    // The cut of URSCornerCut, which shapes the window without a compositor,
+    // follows the same circle: a pixel it keeps is at least half covered.
+    BOOL agrees = YES;
+    for (y = 0; y < r; y++)
+      {
+        int cut = URSCornerCut(r, y);
+        if (cut > 0 && URSCornerCoverage(r, cut - 1, y) > 0.5) agrees = NO;
+        if (cut < r && URSCornerCoverage(r, cut, y) < 0.5) agrees = NO;
+      }
+    PASS(agrees, "the cut without a compositor rounds the same circle");
+  END_SET("smooth corners")
+
   START_SET("the colour")
     NSColor *c = [URSWindowOutlineColor()
                    colorUsingColorSpaceName: NSDeviceRGBColorSpace];
