@@ -1398,20 +1398,9 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
                 NSDebugLog(@"Drew zoom button at: %@ hovered:%d", NSStringFromRect(zoomFrame), zoomHovered);
             }
 
-            // Top highlight across title area (connecting button highlights)
-            CGFloat highlightLeft = (styleMask & NSClosableWindowMask) ? titlebarSize.height : 0;
-            CGFloat highlightRight = (hasMaximize && hasMinimize) ? (titlebarSize.width - 2 * titlebarSize.height) :
-                                     (hasMaximize || hasMinimize) ? (titlebarSize.width - titlebarSize.height) : titlebarSize.width;
-            NSColor *titleBaseColor = isActive
-                ? [NSColor colorWithCalibratedWhite:0.75 alpha:1.0]
-                : [NSColor colorWithCalibratedWhite:0.88 alpha:1.0];
-            [titleBaseColor setStroke];
-            NSBezierPath *titleBase = [NSBezierPath bezierPath];
-            [titleBase moveToPoint:NSMakePoint(highlightLeft, titlebarSize.height - 0.5)];
-            [titleBase lineToPoint:NSMakePoint(highlightRight, titlebarSize.height - 0.5)];
-            [titleBase setLineWidth:(1.0 * WMScaleFactor())];
-            [titleBase stroke];
-
+            // The shine along the top edge, over the title as over the
+            // buttons: on the theme's gradient, with no grey line below it
+            // that would dim it in the title's segment.
             NSColor *titleHighlightColor = [NSColor colorWithCalibratedWhite:1.0 alpha:0.35];
             [titleHighlightColor setStroke];
             NSBezierPath *titleHighlight = [NSBezierPath bezierPath];
@@ -2110,20 +2099,9 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
                 NSDebugLog(@"Drew zoom button at: %@ hovered:%d", NSStringFromRect(zoomFrame), zoomHovered);
             }
 
-            // Top highlight across title area (connecting button highlights)
-            CGFloat highlightLeft = (styleMask & NSClosableWindowMask) ? buttonHeight : 0;
-            CGFloat highlightRight = (hasMaximize && hasMinimize) ? (titlebarWidth - 2 * buttonHeight) :
-                                     (hasMaximize || hasMinimize) ? (titlebarWidth - buttonHeight) : titlebarWidth;
-            NSColor *titleBaseColor = isActive
-                ? [NSColor colorWithCalibratedWhite:0.75 alpha:1.0]
-                : [NSColor colorWithCalibratedWhite:0.88 alpha:1.0];
-            [titleBaseColor setStroke];
-            NSBezierPath *titleBase = [NSBezierPath bezierPath];
-            [titleBase moveToPoint:NSMakePoint(highlightLeft, buttonHeight - 0.5)];
-            [titleBase lineToPoint:NSMakePoint(highlightRight, buttonHeight - 0.5)];
-            [titleBase setLineWidth:(1.0 * WMScaleFactor())];
-            [titleBase stroke];
-
+            // The shine along the top edge, over the title as over the
+            // buttons: on the theme's gradient, with no grey line below it
+            // that would dim it in the title's segment.
             NSColor *titleHighlightColor = [NSColor colorWithCalibratedWhite:1.0 alpha:0.35];
             [titleHighlightColor setStroke];
             NSBezierPath *titleHighlight = [NSBezierPath bezierPath];
