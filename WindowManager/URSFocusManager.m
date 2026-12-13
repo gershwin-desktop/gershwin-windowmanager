@@ -346,33 +346,41 @@
     }
 
     EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self.connection];
-    NSDictionary *windowsMap = [self.connection windowsMap];
-
-    for (NSNumber *mapWindowId in windowsMap) {
-        XCBWindow *mapWindow = [windowsMap objectForKey:mapWindowId];
-        if (!mapWindow) continue;
-
-        XCBWindow *clientWindow = [self clientWindowForWindow:mapWindow fallbackFrame:nil];
-        if (!clientWindow) continue;
-
-        xcb_window_t clientId = [clientWindow window];
-        
-        // Skip the excluded window (the one being closed)
-        if (clientId == excludedId) continue;
-
-        // Check if this window has the same PID
-        uint32_t windowPid = [ewmhService netWMPidForWindow:clientWindow];
-        if (windowPid != pid) {
-            continue;
-        }
-
-        // Check if the window is focusable and not minimized
-        if ([self isWindowFocusable:clientWindow allowDesktop:NO]) {
-            return clientId;
-        }
+    XCBWindow *root = [self.connection rootWindowForScreenNumber:0];
+    if (!root) {
+        return XCB_NONE;
     }
 
-    return XCB_NONE;
+    // The window in front, not the first one some dictionary lists: a
+    // window replaced by a new one closes after the new one has opened on
+    // top of it, and an application makes key whichever of its windows is
+    // offered the focus, if only for a moment.
+    xcb_connection_t *conn = [self.connection connection];
+    xcb_query_tree_reply_t *tree =
+        xcb_query_tree_reply(conn, xcb_query_tree(conn, [root window]), NULL);
+    if (!tree) {
+        return XCB_NONE;
+    }
+
+    xcb_window_t found = XCB_NONE;
+    xcb_window_t *children = xcb_query_tree_children(tree);
+    // Bottom to top, so the walk starts from the end.
+    for (int i = xcb_query_tree_children_length(tree) - 1; i >= 0; i--) {
+        XCBWindow *child = [self.connection windowForXCBId:children[i]];
+        XCBWindow *clientWindow = [self clientWindowForWindow:child fallbackFrame:nil];
+        if (!clientWindow || [clientWindow window] == excludedId) {
+            continue;
+        }
+        if ([ewmhService netWMPidForWindow:clientWindow] != pid) {
+            continue;
+        }
+        if ([self isWindowFocusable:clientWindow allowDesktop:NO]) {
+            found = [clientWindow window];
+            break;
+        }
+    }
+    free(tree);
+    return found;
 }
 
 #pragma mark - Window Resolution Utilities

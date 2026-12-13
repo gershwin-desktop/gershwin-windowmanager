@@ -10,6 +10,11 @@
 // read, and the document is no longer viewable. The focus then went to the
 // desktop instead of the application's other window.
 //
+// Replacing a window opens the new one and then closes the old one, which
+// still has the focus. The focus went to whichever window of the
+// application came first in a dictionary, not to the new one on top, and an
+// application that saw that window take the focus made it key.
+//
 // Needs a live X server with the window manager running.
 // Run with:  gnustep-tests test-focusafterclose
 
@@ -87,6 +92,35 @@ static BOOL waitForActive(xcb_window_t w)
   return NO;
 }
 
+/* Every window the window manager makes active within @p seconds, in turn,
+ * as an application sees them offered the focus. */
+static NSArray *activeWindowsFor(double seconds)
+{
+  NSMutableArray *seen = [NSMutableArray array];
+  int i;
+
+  for (i = 0; i < (int)(seconds * 100); i++) {
+    NSNumber *w = [NSNumber numberWithUnsignedInt:activeWindow()];
+
+    if ([w unsignedIntValue] != XCB_WINDOW_NONE && ![[seen lastObject] isEqual:w]) {
+      [seen addObject:w];
+    }
+    usleep(10000);
+  }
+  return seen;
+}
+
+static void destroyWindows(xcb_window_t *windows, int count)
+{
+  int i;
+
+  for (i = 0; i < count; i++) {
+    xcb_destroy_window(conn, windows[i]);
+  }
+  xcb_flush(conn);
+  usleep(300000);
+}
+
 int main(void)
 {
   NSAutoreleasePool *arp = [NSAutoreleasePool new];
@@ -115,6 +149,49 @@ int main(void)
 
   xcb_destroy_window(conn, document);
   xcb_destroy_window(conn, other);
+  xcb_flush(conn);
+  usleep(300000);
+
+  {
+    /* Several older windows of the application, then the one to replace,
+     * which has the focus. */
+    xcb_window_t windows[8];
+    xcb_window_t old;
+    xcb_window_t replacement;
+    NSArray *seen;
+    int i;
+
+    for (i = 0; i < 6; i++) {
+      windows[i] = makeWindow(20 + 40 * i, "_NET_WM_WINDOW_TYPE_NORMAL", XCB_WINDOW_NONE);
+      waitForActive(windows[i]);
+    }
+    old = makeWindow(300, "_NET_WM_WINDOW_TYPE_NORMAL", XCB_WINDOW_NONE);
+    PASS(waitForActive(old), "the window to be replaced is active");
+
+    /* Its replacement opens on top of it, then the old one closes. */
+    replacement = makeWindow(300, "_NET_WM_WINDOW_TYPE_NORMAL", XCB_WINDOW_NONE);
+    usleep(20000);
+    xcb_unmap_window(conn, old);
+    xcb_flush(conn);
+    seen = activeWindowsFor(0.6);
+    PASS([seen count] >= 1 && [[seen lastObject] unsignedIntValue] == replacement,
+         "the replacement ends up active");
+    for (i = 0; i < (int)[seen count]; i++) {
+      xcb_window_t w = [[seen objectAtIndex:i] unsignedIntValue];
+
+      if (w != replacement && w != old) {
+        break;
+      }
+    }
+    PASS(i == (int)[seen count],
+         "no older window of the application is made active on the way: the"
+         " application would make it key");
+
+    windows[6] = old;
+    windows[7] = replacement;
+    destroyWindows(windows, 8);
+  }
+
   xcb_disconnect(conn);
   [arp release];
   return 0;
