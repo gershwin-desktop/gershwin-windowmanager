@@ -1373,12 +1373,15 @@
     // Flush immediately and update frame state (critical for proper resizing)
     xcb_flush([connection connection]);
     [frame setOriginalRect:frameRect];
+    // The resize zones and the corner outline are laid out from the frame's
+    // rect, so it must be the new one first; laid out from the old one, a
+    // window the application grew kept its grow box and edges inside it.
+    [frame setWindowRect:frameRect];
     [frame updateAllResizeZonePositions];
     [frame applyRoundedCornersShapeMask];
 
     [titleBar updateRectsFromGeometries];
     //[titleBar drawTitleBarComponents]; FIXME: why this draw here?
-    [frame setWindowRect:frameRect];
 
     [self applyStackAction:decision.stackAction ofRequest:anEvent toFrame:frame];
 

@@ -50,6 +50,9 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   release when the view asks to wait, so items can be dragged out of a window
   behind); its title bar still raises: `gnustep-tests test-clickordering`
   (needs a live X server with the WM running, clicks with XTest).
+- An application resizing its own window takes the frame's resize zones and
+  corner outline along: `gnustep-tests test-clientresize` (needs a live X
+  server with the window manager running).
 - `test/` is a manual app (KillTest.app), not part of the automated suite.
 
 ## Branching
