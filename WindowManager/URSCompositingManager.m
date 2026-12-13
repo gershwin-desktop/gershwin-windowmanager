@@ -2593,6 +2593,28 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     [self updateAbsolutePositionForWindow:cw];
 }
 
+// A window can be made override-redirect any time before it is shown, and
+// GNUstep's X11 backend creates every window managed, so an application
+// that wants an override-redirect window (the picture of dragged icons, an
+// icon flying to the Trash) changes the attribute only afterwards.  Read
+// once when the window was created, the attribute had it taken for a managed
+// window, and a shadow went around its whole rectangle while only the
+// picture in it showed.
+- (void)refreshOverrideRedirectForWindow:(URSCompositeWindow *)cw {
+    xcb_connection_t *conn = [self.connection connection];
+    xcb_get_window_attributes_reply_t *attr = xcb_get_window_attributes_reply(
+        conn, xcb_get_window_attributes(conn, cw.windowId), NULL);
+    if (!attr) {
+        return;
+    }
+    BOOL overrideRedirect = attr->override_redirect != 0;
+    free(attr);
+    if (overrideRedirect && !cw.overrideRedirect) {
+        [self discardShadowForWindow:cw];
+    }
+    cw.overrideRedirect = overrideRedirect;
+}
+
 - (void)mapWindow:(xcb_window_t)windowId {
     URSCompositeWindow *cw = [self findCWindow:windowId];
     if (cw.windowGone) {
@@ -2609,6 +2631,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         [self.parentFrameCache removeAllObjects];
         cw.viewable = YES;
         cw.mappedAt = [NSDate timeIntervalSinceReferenceDate];
+        [self refreshOverrideRedirectForWindow:cw];
 
         // Unredirected windows draw directly to the screen — skip
         // picture/shadow/damage since the compositor doesn't paint them.
