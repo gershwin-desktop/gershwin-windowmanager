@@ -8,8 +8,12 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later OR BSD-2-Clause
  */
-#import <Foundation/Foundation.h>
+// First, as in the WindowManager build: it sets the feature macros the
+// system headers are read with.
 #include "../../WindowManager/URSCompositingManager.m"
+#include <setjmp.h>
+#include <signal.h>
+#include <unistd.h>
 
 static XCBConnection *CCConnection;
 static URSCompositingManager *CCManager;
@@ -68,5 +72,68 @@ int CCRestackDirtiesStackingOrder(void)
         [CCManager noteStackPosition:XCB_NONE forWindow:CCWindow];
         [CCManager noteStackPosition:CCWindow + 1 forWindow:CCWindow];
         return CCManager.stackingOrderDirty;
+    }
+}
+
+// One round trip: everything sent before it has been handled.
+static void CCSync(xcb_connection_t *conn)
+{
+    free(xcb_get_input_focus_reply(conn, xcb_get_input_focus(conn), NULL));
+}
+
+static sigjmp_buf CCWaitedOnServer;
+
+static void CCGaveUpWaiting(int sig)
+{
+    (void)sig;
+    siglongjmp(CCWaitedOnServer, 1);
+}
+
+// While another client holds the server grab, the server answers nobody
+// else: a pass that waits for a reply never returns, and the alarm reports
+// it.  Runs last, because a pass interrupted that way leaves the connection
+// unusable.
+int CCPaintAsksTheServerNothing(void)
+{
+    @autoreleasepool {
+        URSCompositeWindow *cw = [CCManager findCWindow:CCWindow];
+        // The other cases only need the bookkeeping; painting needs the
+        // root buffer and pictures that activating creates.
+        CCManager.compositingActive = NO;
+        if (![CCManager activateCompositing] || CCManager.rootBuffer == XCB_NONE) {
+            return 0;
+        }
+        // A first pass settles what is created once (pictures, the stacking
+        // order cache), which is allowed to ask.
+        xcb_rectangle_t screen = { 0, 0, CCManager.screenWidth, CCManager.screenHeight };
+        xcb_xfixes_region_t first = [CCManager getScreenRegion];
+        [CCManager paintAll:first within:screen];
+        xcb_xfixes_destroy_region([CCConnection connection], first);
+        CCSync([CCConnection connection]);
+
+        xcb_connection_t *grabber = xcb_connect(NULL, NULL);
+        if (xcb_connection_has_error(grabber)) {
+            return 0;
+        }
+        xcb_grab_server(grabber);
+        CCSync(grabber);
+
+        xcb_rectangle_t extents = [CCManager windowExtentsRect:cw];
+        xcb_xfixes_region_t damage = xcb_generate_id([CCConnection connection]);
+        xcb_xfixes_create_region([CCConnection connection], damage, 1, &extents);
+        int answered = 0;
+        struct sigaction alarmAction = { 0 };
+        alarmAction.sa_handler = CCGaveUpWaiting;
+        sigaction(SIGALRM, &alarmAction, NULL);
+        if (sigsetjmp(CCWaitedOnServer, 1) == 0) {
+            alarm(3);
+            [CCManager paintAll:damage within:extents];
+            alarm(0);
+            answered = 1;
+        }
+        xcb_ungrab_server(grabber);
+        xcb_flush(grabber);
+        xcb_disconnect(grabber);
+        return answered;
     }
 }

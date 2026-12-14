@@ -6,6 +6,9 @@
  * already tracks.  Marking the order dirty on every move made each frame of
  * a drag ask the X server for the whole window tree again.
  *
+ * Painting a frame only sends requests.  Asking the server for the bounds
+ * of the damage made every frame wait for the server to catch up first.
+ *
  * The ARC-compiled unit under test lives in support/compositorcost_unit.m
  * (Testing.h's PASS macro is not ARC-safe).  Needs a live X server (DISPLAY
  * set).
@@ -20,6 +23,7 @@
 extern int CCReady(void);
 extern int CCMoveKeepsStackingOrder(void);
 extern int CCRestackDirtiesStackingOrder(void);
+extern int CCPaintAsksTheServerNothing(void);
 
 int main(void)
 {
@@ -31,6 +35,7 @@ int main(void)
   }
   PASS(CCMoveKeepsStackingOrder(), "moving a window keeps the cached stacking order");
   PASS(CCRestackDirtiesStackingOrder(), "restacking a window still refreshes it");
+  PASS(CCPaintAsksTheServerNothing(), "painting damage does not wait for the X server");
   END_SET("compositor cost")
 
   [pool release];

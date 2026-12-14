@@ -260,6 +260,10 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 
 // Accumulated damage region
 @property (assign, nonatomic) xcb_xfixes_region_t allDamage;
+// A rect holding all of allDamage, kept as damage is added: a paint pass
+// needs the bounds to skip windows, and asking the server for them made
+// every pass wait for the server to catch up.
+@property (assign, nonatomic) xcb_rectangle_t allDamageBounds;
 @property (assign, nonatomic) xcb_xfixes_region_t screenRegion;
 
 // Gaussian shadow data (pre-computed once)
@@ -375,6 +379,64 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 @property (assign, nonatomic) NSUInteger activeAnimations;
 
 @end
+
+// CPU-side rectangle intersection test (no X round-trip).  Used to skip
+// windows whose extents cannot overlap the repaint region.
+static inline BOOL URSRectIntersects(xcb_rectangle_t a, xcb_rectangle_t b) {
+    if (a.width == 0 || a.height == 0 || b.width == 0 || b.height == 0) {
+        return NO;
+    }
+    int32_t aR = (int32_t)a.x + (int32_t)a.width;
+    int32_t aB = (int32_t)a.y + (int32_t)a.height;
+    int32_t bR = (int32_t)b.x + (int32_t)b.width;
+    int32_t bB = (int32_t)b.y + (int32_t)b.height;
+    return ((int32_t)a.x < bR && (int32_t)b.x < aR &&
+            (int32_t)a.y < bB && (int32_t)b.y < aB);
+}
+
+// Overlap of two rects, as {0,0,0,0} when they do not overlap.  Used to build
+// a paint clip on the CPU side: both operands are already known here, so the
+// intersection costs no X round trip, unlike intersecting two server regions.
+static inline xcb_rectangle_t URSRectIntersection(xcb_rectangle_t a,
+                                                  xcb_rectangle_t b) {
+    if (a.width == 0 || a.height == 0 || b.width == 0 || b.height == 0) {
+        return (xcb_rectangle_t){ 0, 0, 0, 0 };
+    }
+    int32_t x = (int32_t)a.x > (int32_t)b.x ? (int32_t)a.x : (int32_t)b.x;
+    int32_t y = (int32_t)a.y > (int32_t)b.y ? (int32_t)a.y : (int32_t)b.y;
+    int32_t aR = (int32_t)a.x + (int32_t)a.width;
+    int32_t aB = (int32_t)a.y + (int32_t)a.height;
+    int32_t bR = (int32_t)b.x + (int32_t)b.width;
+    int32_t bB = (int32_t)b.y + (int32_t)b.height;
+    int32_t R = aR < bR ? aR : bR;
+    int32_t B = aB < bB ? aB : bB;
+    if (R <= x || B <= y) {
+        return (xcb_rectangle_t){ 0, 0, 0, 0 };
+    }
+    return (xcb_rectangle_t){ (int16_t)x, (int16_t)y,
+                              (uint16_t)(R - x), (uint16_t)(B - y) };
+}
+
+// The smallest rect holding both, for a bound on a union of regions that is
+// known without asking the server.  An empty rect adds nothing.
+static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b) {
+    if (a.width == 0 || a.height == 0) {
+        return b;
+    }
+    if (b.width == 0 || b.height == 0) {
+        return a;
+    }
+    int32_t x = (int32_t)a.x < (int32_t)b.x ? (int32_t)a.x : (int32_t)b.x;
+    int32_t y = (int32_t)a.y < (int32_t)b.y ? (int32_t)a.y : (int32_t)b.y;
+    int32_t aR = (int32_t)a.x + (int32_t)a.width;
+    int32_t aB = (int32_t)a.y + (int32_t)a.height;
+    int32_t bR = (int32_t)b.x + (int32_t)b.width;
+    int32_t bB = (int32_t)b.y + (int32_t)b.height;
+    int32_t R = aR > bR ? aR : bR;
+    int32_t B = aB > bB ? aB : bB;
+    return (xcb_rectangle_t){ (int16_t)x, (int16_t)y,
+                              (uint16_t)(R - x), (uint16_t)(B - y) };
+}
 
 @implementation URSCompositingManager
 
@@ -1448,36 +1510,27 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     return group;
 }
 
-- (xcb_xfixes_region_t)unionExtentsForCompositeWindows:(NSArray<NSNumber *> *)windowKeys {
-    xcb_connection_t *conn = [self.connection connection];
-    xcb_xfixes_region_t unionRegion = XCB_NONE;
-
+// Whether any of them covered something on screen.
+- (BOOL)damageExtentsOfCompositeWindows:(NSArray<NSNumber *> *)windowKeys {
+    NSUInteger count = 0;
+    xcb_rectangle_t *rects = malloc(sizeof(xcb_rectangle_t) * MAX([windowKeys count], 1u));
     for (NSNumber *key in windowKeys) {
         URSCompositeWindow *cw = self.cwindows[key];
-        if (!cw) continue;
+        if (!cw) {
+            continue;
+        }
         // A window that is not on screen covers nothing.  Apps create and
         // destroy many never-mapped helper windows while they start (GNUstep
         // probes its frame offsets with one per window style); counting them
         // repainted their whole area and every shadow over it each time.
-        if (!cw.viewable && !cw.animating) continue;
-
-        xcb_xfixes_region_t extents = [self windowExtents:cw];
-        if (extents == XCB_NONE) {
+        if (!cw.viewable && !cw.animating) {
             continue;
         }
-
-        if (unionRegion == XCB_NONE) {
-            unionRegion = extents;
-        } else {
-            // xcb_xfixes_union_region signature is (c, source1, source2,
-            // destination): sources first, destination LAST.  Passing the
-            // destination first silently overwrites the last argument instead.
-            xcb_xfixes_union_region(conn, unionRegion, extents, unionRegion);
-            xcb_xfixes_destroy_region(conn, extents);
-        }
+        rects[count++] = [self windowExtentsRect:cw];
     }
-
-    return unionRegion;
+    [self addDamageRects:rects count:(uint32_t)count];
+    free(rects);
+    return count > 0;
 }
 
 - (void)cleanupCompositeWindowGroup:(NSArray<NSNumber *> *)windowKeys
@@ -1985,7 +2038,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 }
 
 // Free the drop shadow so paintWindow: rebuilds it for the current geometry.
-// The dimensions are reset too, so windowExtents: falls through to the
+// The dimensions are reset too, so windowExtentsRect: falls through to the
 // geometric estimation block.  Otherwise the expansion loop in paintAll: reads
 // stale nonzero shadowWidth/Height and computes a bounding box that doesn't
 // match the new shadow size; the background fill then misses part of the
@@ -2039,13 +2092,10 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     if (destroyed) {
         [self endAnimationsOfDestroyedWindow:window inGroup:group];
     }
-    xcb_xfixes_region_t damage = [self unionExtentsForCompositeWindows:group];
-    if (damage != XCB_NONE) {
-        [self addDamage:damage];
-    }
+    BOOL damaged = [self damageExtentsOfCompositeWindows:group];
     [self cleanupCompositeWindowGroup:group deleteDamage:YES removeRecords:YES];
     [self.parentFrameCache removeAllObjects];
-    if (damage == XCB_NONE) {
+    if (!damaged) {
         return;
     }
 
@@ -2170,7 +2220,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         cw.namedPixmap = XCB_NONE;
     }
 
-    // Reset dimensions so windowExtents: falls through to the geometric
+    // Reset dimensions so windowExtentsRect: falls through to the geometric
     // estimation block.  Without this, unionExtentsForCompositeWindows:
     // computes a bounding box from stale shadowWidth/Height even after
     // the shadow has been freed, producing a wrong damage region.
@@ -2348,9 +2398,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         }
         
         // Create a single region covering both areas
-        xcb_xfixes_region_t combined = xcb_generate_id(conn);
-        xcb_xfixes_create_region(conn, combined, 2, rects);
-        [self addDamage:combined];
+        [self addDamageRects:rects count:2];
     }
     
     // Update position
@@ -2530,7 +2578,6 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     // Damage both old and new extents with conservative shadow padding.
     // This avoids stale decorations/dirty strips when shrinking windows quickly.
     if (cw.viewable && geometryChanged) {
-        xcb_connection_t *c = [self.connection connection];
         int16_t padX = self.gaussianSize + abs(SHADOW_OFFSET_X);
         int16_t padY = self.gaussianSize + abs(SHADOW_OFFSET_Y);
 
@@ -2559,9 +2606,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         rects[1].width = (uint16_t)newWidthPadded;
         rects[1].height = (uint16_t)newHeightPadded;
 
-        xcb_xfixes_region_t region = xcb_generate_id(c);
-        xcb_xfixes_create_region(c, region, 2, rects);
-        [self addDamage:region];
+        [self addDamageRects:rects count:2];
     }
 }
 
@@ -2689,10 +2734,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         return;
     }
 
-    xcb_xfixes_region_t damage = [self unionExtentsForCompositeWindows:group];
-    if (damage != XCB_NONE) {
-        [self addDamage:damage];
-    }
+    [self damageExtentsOfCompositeWindows:group];
 
     for (NSNumber *key in group) {
         URSCompositeWindow *cw = self.cwindows[key];
@@ -3029,9 +3071,12 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     // it saves (menus, popups and the skip-shadow Dock never grow one).
     BOOL establish = fullExtents || !cw.damaged;
 
+    // The delta lies inside the window, so its extents bound it.
+    xcb_rectangle_t bounds = [self windowExtentsRect:cw];
     xcb_xfixes_region_t parts = XCB_NONE;
     if (establish) {
-        parts = [self windowExtents:cw];
+        parts = xcb_generate_id(conn);
+        xcb_xfixes_create_region(conn, parts, 1, &bounds);
         // Drain all accumulated damage so the X damage object starts fresh.
         if (cw.damage != XCB_NONE) {
             xcb_damage_subtract(conn, cw.damage, XCB_NONE, XCB_NONE);
@@ -3040,7 +3085,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         // The drained damage comes back in the space of the window the
         // Damage object was created on - cw.windowId, the space cw.x/cw.y
         // already locate, since updateAbsolutePositionForWindow: derives them
-        // from translate_coordinates(windowId -> root, 0, 0).  windowExtents:
+        // from translate_coordinates(windowId -> root, 0, 0).  windowExtentsRect:
         // has trusted those two the same way, so this adds no new assumption
         // about their freshness - but the result is in window space while
         // addDamage: intersects against the root-space screen region, so it
@@ -3058,10 +3103,10 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     // time and must NOT be recreated per damage event.
 
     if (parts != XCB_NONE) {
-        [self addDamage:parts];
+        [self addDamage:parts within:bounds];
     }
 
-    // Unconditional, as it always was: windowExtents: produced a region on
+    // Unconditional, as it always was: the extents produced a region on
     // every call, so before the delta path every repair marked the window
     // drawn - including when the client's redraw turned out to describe
     // nothing new.  The gates that read it (the first-content gate in
@@ -3082,18 +3127,31 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 }
 
 - (void)damageScreen {
-    xcb_xfixes_region_t region = [self getScreenRegion];
-    [self addDamage:region];
+    xcb_rectangle_t screen = { 0, 0, self.screenWidth, self.screenHeight };
+    [self addDamageRects:&screen count:1];
 }
 
 - (void)damageWindowArea:(URSCompositeWindow *)cw {
-    xcb_xfixes_region_t extents = [self windowExtents:cw];
-    if (extents != XCB_NONE) {
-        [self addDamage:extents];
-    }
+    xcb_rectangle_t extents = [self windowExtentsRect:cw];
+    [self addDamageRects:&extents count:1];
 }
 
-- (void)addDamage:(xcb_xfixes_region_t)damage {
+- (void)addDamageRects:(const xcb_rectangle_t *)rects count:(uint32_t)count {
+    if (count == 0) {
+        return;
+    }
+    xcb_connection_t *conn = [self.connection connection];
+    xcb_rectangle_t bounds = rects[0];
+    for (uint32_t i = 1; i < count; i++) {
+        bounds = URSRectUnion(bounds, rects[i]);
+    }
+    xcb_xfixes_region_t region = xcb_generate_id(conn);
+    xcb_xfixes_create_region(conn, region, count, rects);
+    [self addDamage:region within:bounds];
+}
+
+// Takes ownership of damage, which must lie within bounds.
+- (void)addDamage:(xcb_xfixes_region_t)damage within:(xcb_rectangle_t)bounds {
     if (damage == XCB_NONE) {
         return;
     }
@@ -3106,14 +3164,18 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         self.screenRegion = [self getScreenRegion];
     }
     xcb_xfixes_intersect_region(conn, damage, self.screenRegion, damage);
-    
+    xcb_rectangle_t screen = { 0, 0, self.screenWidth, self.screenHeight };
+    bounds = URSRectIntersection(bounds, screen);
+
     if (self.allDamage != XCB_NONE) {
+        self.allDamageBounds = URSRectUnion(self.allDamageBounds, bounds);
         // Union with existing damage.  Same (source1, source2, destination)
         // argument order as above.
         xcb_xfixes_union_region(conn, self.allDamage, damage, self.allDamage);
         xcb_xfixes_destroy_region(conn, damage);
     } else {
         self.allDamage = damage;
+        self.allDamageBounds = bounds;
     }
 
     if (self.paintingHeld) {
@@ -3161,9 +3223,10 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     [self damageScreen];
 }
 
-- (xcb_xfixes_region_t)windowExtents:(URSCompositeWindow *)cw {
-    xcb_connection_t *conn = [self.connection connection];
-
+// Bounding box of a composite window (window + shadow), known without
+// asking the server.  Used for damage and by paintAll: to decide which
+// windows must be repainted and to expand the repaint set.
+- (xcb_rectangle_t)windowExtentsRect:(URSCompositeWindow *)cw {
     int16_t wx = cw.x;
     int16_t wy = cw.y;
     int16_t ww = cw.width + 2 * cw.borderWidth;
@@ -3173,57 +3236,6 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
     // missed during invalidation.  Shadow may not yet be created (e.g.
     // a window that is unmapped before createShadowForWindow: runs), so
     // estimate dimensions from the shadow configuration constants.
-    uint16_t sWidth = cw.shadowWidth;
-    uint16_t sHeight = cw.shadowHeight;
-    int16_t sOffX = cw.shadowOffsetX;
-    int16_t sOffY = cw.shadowOffsetY;
-
-    if (sWidth == 0 && sHeight == 0 && !cw.overrideRedirect
-        && self.argbFormat != XCB_NONE && self.gaussianSize > 0)
-    {
-        sWidth = cw.width + 2 * cw.borderWidth + self.gaussianSize;
-        sHeight = cw.height + 2 * cw.borderWidth + self.gaussianSize;
-        sOffX = SHADOW_OFFSET_X;
-        sOffY = SHADOW_OFFSET_Y;
-    }
-
-    if (cw.shadowPicture != XCB_NONE || (sWidth > 0 && sHeight > 0)) {
-        int16_t sx = wx + sOffX;
-        int16_t sy = wy + sOffY;
-        int16_t sx2 = sx + (int16_t)sWidth;
-        int16_t sy2 = sy + (int16_t)sHeight;
-        int16_t wx2 = wx + ww;
-        int16_t wy2 = wy + wh;
-
-        int16_t bx = (sx < wx) ? sx : wx;
-        int16_t by = (sy < wy) ? sy : wy;
-        int16_t bx2 = (sx2 > wx2) ? sx2 : wx2;
-        int16_t by2 = (sy2 > wy2) ? sy2 : wy2;
-
-        xcb_rectangle_t r = { bx, by, (uint16_t)(bx2 - bx), (uint16_t)(by2 - by) };
-        xcb_xfixes_region_t region = xcb_generate_id(conn);
-        xcb_xfixes_create_region(conn, region, 1, &r);
-        return region;
-    }
-
-    xcb_rectangle_t r = { wx, (uint16_t)wy, (uint16_t)ww, (uint16_t)wh };
-    xcb_xfixes_region_t region = xcb_generate_id(conn);
-    xcb_xfixes_create_region(conn, region, 1, &r);
-    return region;
-}
-
-// CPU-side bounding box of a composite window (window + shadow), mirroring
-// windowExtents: but without allocating a server region.  Used by paintAll:
-// to decide which windows must be repainted and to expand the repaint set,
-// without a per-window X round trip.
-- (xcb_rectangle_t)windowExtentsRect:(URSCompositeWindow *)cw {
-    int16_t wx = cw.x;
-    int16_t wy = cw.y;
-    int16_t ww = cw.width + 2 * cw.borderWidth;
-    int16_t wh = cw.height + 2 * cw.borderWidth;
-
-    // Same shadow estimation as windowExtents: - the shadow may not yet
-    // exist, so estimate from the shadow configuration constants.
     uint16_t sWidth = cw.shadowWidth;
     uint16_t sHeight = cw.shadowHeight;
     int16_t sOffX = cw.shadowOffsetX;
@@ -3316,43 +3328,6 @@ static inline BOOL URSWindowLooksLikeMenuBar(int16_t y, uint16_t width,
     return (diff >= -4 && diff <= 4);
 }
 
-// CPU-side rectangle intersection test (no X round-trip).  Used to skip
-// windows whose extents cannot overlap the repaint region.
-static inline BOOL URSRectIntersects(xcb_rectangle_t a, xcb_rectangle_t b) {
-    if (a.width == 0 || a.height == 0 || b.width == 0 || b.height == 0) {
-        return NO;
-    }
-    int32_t aR = (int32_t)a.x + (int32_t)a.width;
-    int32_t aB = (int32_t)a.y + (int32_t)a.height;
-    int32_t bR = (int32_t)b.x + (int32_t)b.width;
-    int32_t bB = (int32_t)b.y + (int32_t)b.height;
-    return ((int32_t)a.x < bR && (int32_t)b.x < aR &&
-            (int32_t)a.y < bB && (int32_t)b.y < aB);
-}
-
-// Overlap of two rects, as {0,0,0,0} when they do not overlap.  Used to build
-// a paint clip on the CPU side: both operands are already known here, so the
-// intersection costs no X round trip, unlike intersecting two server regions.
-static inline xcb_rectangle_t URSRectIntersection(xcb_rectangle_t a,
-                                                  xcb_rectangle_t b) {
-    if (a.width == 0 || a.height == 0 || b.width == 0 || b.height == 0) {
-        return (xcb_rectangle_t){ 0, 0, 0, 0 };
-    }
-    int32_t x = (int32_t)a.x > (int32_t)b.x ? (int32_t)a.x : (int32_t)b.x;
-    int32_t y = (int32_t)a.y > (int32_t)b.y ? (int32_t)a.y : (int32_t)b.y;
-    int32_t aR = (int32_t)a.x + (int32_t)a.width;
-    int32_t aB = (int32_t)a.y + (int32_t)a.height;
-    int32_t bR = (int32_t)b.x + (int32_t)b.width;
-    int32_t bB = (int32_t)b.y + (int32_t)b.height;
-    int32_t R = aR < bR ? aR : bR;
-    int32_t B = aB < bB ? aB : bB;
-    if (R <= x || B <= y) {
-        return (xcb_rectangle_t){ 0, 0, 0, 0 };
-    }
-    return (xcb_rectangle_t){ (int16_t)x, (int16_t)y,
-                              (uint16_t)(R - x), (uint16_t)(B - y) };
-}
-
 - (xcb_xfixes_region_t)getScreenRegion {
     xcb_connection_t *conn = [self.connection connection];
     
@@ -3427,6 +3402,7 @@ static inline xcb_rectangle_t URSRectIntersection(xcb_rectangle_t a,
     [self stepDeformations];
 
     xcb_xfixes_region_t damage = self.allDamage;
+    xcb_rectangle_t bounds = self.allDamageBounds;
     self.allDamage = XCB_NONE;
     self.repairScheduled = NO;
 
@@ -3435,9 +3411,10 @@ static inline xcb_rectangle_t URSRectIntersection(xcb_rectangle_t a,
     if (self.presentation) {
         xcb_xfixes_destroy_region([self.connection connection], damage);
         damage = [self getScreenRegion];
+        bounds = (xcb_rectangle_t){ 0, 0, self.screenWidth, self.screenHeight };
     }
 
-    [self paintAll:damage];
+    [self paintAll:damage within:bounds];
 
     xcb_xfixes_destroy_region([self.connection connection], damage);
     URS_PROFILE_END(performRepair);
@@ -3554,10 +3531,7 @@ static inline xcb_render_transform_t URSIdentityTransform(void) {
             (!FnCheckXCBRectIsValid(cw.animationStartRect) ||
              !FnCheckXCBRectIsValid(cw.animationEndRect))) continue;
         xcb_rectangle_t r = [self animationUnionRect:cw];
-        xcb_connection_t *conn = [self.connection connection];
-        xcb_xfixes_region_t reg = xcb_generate_id(conn);
-        xcb_xfixes_create_region(conn, reg, 1, &r);
-        [self addDamage:reg];
+        [self addDamageRects:&r count:1];
     }
     [self performRepairNow];
 }
@@ -3645,12 +3619,9 @@ static const NSTimeInterval URSLiveMiniatureMinInterval = 1.0 / 30.0;
     if (NSIsEmptyRect(r)) {
         return;
     }
-    xcb_connection_t *conn = [self.connection connection];
     xcb_rectangle_t rect = { (int16_t)NSMinX(r), (int16_t)NSMinY(r),
                              (uint16_t)NSWidth(r), (uint16_t)NSHeight(r) };
-    xcb_xfixes_region_t region = xcb_generate_id(conn);
-    xcb_xfixes_create_region(conn, region, 1, &rect);
-    [self addDamage:region];
+    [self addDamageRects:&rect count:1];
 }
 
 - (void)damageLiveMiniature:(URSCompositeWindow *)cw {
@@ -4187,7 +4158,6 @@ static inline NSRect URSWindowRectOf(URSCompositeWindow *cw) {
         return;
     }
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    xcb_connection_t *conn = [self.connection connection];
     // A mesh that follows another one is stepped after it, so both are
     // painted as of the same moment.
     NSArray<URSCompositeWindow *> *windows = [self.cwindows allValues];
@@ -4211,9 +4181,7 @@ static inline NSRect URSWindowRectOf(URSCompositeWindow *cw) {
             continue;
         }
         xcb_rectangle_t r = [self animationUnionRect:cw];
-        xcb_xfixes_region_t region = xcb_generate_id(conn);
-        xcb_xfixes_create_region(conn, region, 1, &r);
-        [self addDamage:region];
+        [self addDamageRects:&r count:1];
     }
 }
 
@@ -5021,7 +4989,8 @@ static const double URSProjectiveEdgeMargin = 0.25;
     return [self createSolidPicture:0.0 g:0.0 b:0.0 a:opacity];
 }
 
-- (void)paintAll:(xcb_xfixes_region_t)region {
+// Paints region, which lies within bounds.
+- (void)paintAll:(xcb_xfixes_region_t)region within:(xcb_rectangle_t)bounds {
     URS_PROFILE_BEGIN(paintAll);
     xcb_connection_t *conn = [self.connection connection];
     
@@ -5053,16 +5022,10 @@ static const double URSProjectiveEdgeMargin = 0.25;
     }
 
     // Bounding box of the damage region, used to skip windows that cannot
-    // possibly overlap the damage.  A single round trip here replaces a full
-    // per-window repaint pass for undamaged windows.
+    // possibly overlap the damage.
     xcb_rectangle_t damageBBox = {0, 0, self.screenWidth, self.screenHeight};
     if (region != XCB_NONE) {
-        xcb_xfixes_fetch_region_cookie_t fetchCookie = xcb_xfixes_fetch_region(conn, region);
-        xcb_xfixes_fetch_region_reply_t *fetchReply = xcb_xfixes_fetch_region_reply(conn, fetchCookie, NULL);
-        if (fetchReply) {
-            damageBBox = fetchReply->extents;
-            free(fetchReply);
-        }
+        damageBBox = bounds;
     }
 
     // Region of rootBuffer whose pixels are FRESH this cycle: the background
@@ -6376,7 +6339,7 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
         if (![self.connection resizeState] && shadowSizeStale) {
             // Damaged while the old shadow is still the current one: its ring
             // can be larger than the replacement, and the leftover fringe is
-            // outside the extents windowExtents: reports after the swap.
+            // outside the extents windowExtentsRect: reports after the swap.
             [self damageWindowArea:cw];
             [self discardShadowForWindow:cw];
         }
@@ -6912,10 +6875,8 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
 
     /* What the old shape showed and the new one hides has to be painted
      * over with what lies beneath. */
-    xcb_xfixes_region_t extents = [self windowExtents:cw];
-    if (extents != XCB_NONE) {
-        [self addDamage:extents];
-    }
+    xcb_rectangle_t extents = [self windowExtentsRect:cw];
+    [self addDamageRects:&extents count:1];
 }
 
 - (uint8_t)randrEventBase {

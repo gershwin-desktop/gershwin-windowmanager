@@ -18,7 +18,8 @@ compositorcost_OBJC_FILES += support/compositorcost_unit.m $(WM_COLLABORATORS)
 # compositorcost.m (Testing.h/PASS) stays non-ARC on purpose - see its header
 # comment.  Everything it calls into (the unit under test and its
 # collaborators) needs the same ARC mode as the real WindowManager build.
-ARCFLAGS = -std=c99 -fobjc-arc -fblocks -D_GNU_SOURCE
+# The same flags the WindowManager build uses.
+ARCFLAGS = -std=c99 -fobjc-arc -fblocks -Wno-typedef-redefinition -D_GNU_SOURCE
 $(foreach f,$(WM_COLLABORATORS) support/compositorcost_unit.m,$(eval $(f)_FILE_FLAGS += $(ARCFLAGS)))
 
 ADDITIONAL_TOOL_LIBS += -lgnustep-gui $(WINDOWMANAGER_LIBS)
