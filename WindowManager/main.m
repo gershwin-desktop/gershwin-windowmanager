@@ -75,81 +75,88 @@ int main(int argc, const char * argv[])
     }
 
     @autoreleasepool {
+        UROSWMApplication *app = nil;
+        URSHybridEventHandler *hybridHandler = nil;
 
-        // Suppress the GNUstep application icon window (NSIconWindow) so the
-        // WindowManager does not appear as an application entry in the Dock.
-        // Must be set before any AppKit initialization.
-        [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"GSSuppressAppIcon"];
+        // Its own pool, drained before the run loop starts: what setting up
+        // (loading the theme above all) autoreleases would otherwise stay in
+        // the outer pool for as long as the window manager runs.
+        @autoreleasepool {
+            // Suppress the GNUstep application icon window (NSIconWindow) so the
+            // WindowManager does not appear as an application entry in the Dock.
+            // Must be set before any AppKit initialization.
+            [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"GSSuppressAppIcon"];
 
-        URSCommandLine *commandLine = [URSCommandLine commandLineWithArguments:argv count:argc];
-        if (commandLine.helpRequested) {
-            printf("WindowManager - Objective-C Window Manager\n");
-            printf("Usage: %s [options]\n\n", argv[0]);
-            printf("Options:\n");
-            printf("  -dc, --disable-compositing  Disable XRender compositing\n");
-            printf("  -h, --help          Show this help message\n\n");
-            printf("By default, windows use XRender compositing for transparency effects.\n");
-            printf("Use -dc to force traditional direct rendering mode.\n");
-            printf("A newly started WindowManager takes over from the window manager running\n");
-            printf("on the display; --replace is accepted and changes nothing.\n");
-            return 0;
-        }
-        BOOL enableCompositing = commandLine.compositingEnabled;
-
-        // Prevent GNUstep from loading user-defined AppKit bundles (DriveUI, OnDemand)
-        // into the WM process - they spin on idle sockets and waste CPU.
-        // Must be set before +sharedApplication triggers bundle loading.
-        [[NSUserDefaults standardUserDefaults] setObject:@[]
-                                                  forKey:@"GSAppKitUserBundles"];
-
-        // Store compositing preference directly on the event handler
-        UROSWMApplication *app = [UROSWMApplication sharedApplication];
-        URSHybridEventHandler *hybridHandler = [[URSHybridEventHandler alloc] init];
-        hybridHandler.compositingRequested = enableCompositing;
-
-        // Initialize TitleBar settings - height will be queried from GSTheme below (source: AppearanceMetrics.h)
-        TitleBarSettingsService *settings = [TitleBarSettingsService sharedInstance];
-        XCBPoint closePosition = XCBMakePoint(3.5, 3.8);
-        XCBPoint minimizePosition = XCBMakePoint(3, 8);
-        XCBPoint maximizePosition = XCBMakePoint(3, 3);
-        [settings setClosePosition:closePosition];
-        [settings setMinimizePosition:minimizePosition];
-        [settings setMaximizePosition:maximizePosition];
-
-        // Initialize GSTheme for titlebar decorations
-        //NSLog(@"Initializing GSTheme titlebar integration...");
-        [URSThemeIntegration initializeGSTheme];
-        [URSThemeIntegration enableGSThemeTitleBars];
-
-        // Read GSScaleFactor for HiDPI support (default 1.0)
-        {
-            CGFloat sf = [[NSUserDefaults standardUserDefaults] floatForKey:@"GSScaleFactor"];
-            if (sf == 0) {
-                sf = [[NSScreen mainScreen] backingScaleFactor];
+            URSCommandLine *commandLine = [URSCommandLine commandLineWithArguments:argv count:argc];
+            if (commandLine.helpRequested) {
+                printf("WindowManager - Objective-C Window Manager\n");
+                printf("Usage: %s [options]\n\n", argv[0]);
+                printf("Options:\n");
+                printf("  -dc, --disable-compositing  Disable XRender compositing\n");
+                printf("  -h, --help          Show this help message\n\n");
+                printf("By default, windows use XRender compositing for transparency effects.\n");
+                printf("Use -dc to force traditional direct rendering mode.\n");
+                printf("A newly started WindowManager takes over from the window manager running\n");
+                printf("on the display; --replace is accepted and changes nothing.\n");
+                return 0;
             }
-            if (sf == 0) sf = 1.0;
-            [settings setScaleFactor:sf];
-        }
+            BOOL enableCompositing = commandLine.compositingEnabled;
 
-        // Set titlebar height from theme (authoritative source: AppearanceMetrics.h in Eau theme).
-        // The theme now returns pixel-scaled height (multiplied by GSScaleFactor internally).
-        {
-            GSTheme *theme = [GSTheme theme];
-            uint16_t themeHeight = [theme respondsToSelector:@selector(titlebarHeight)]
-                ? (uint16_t)[theme titlebarHeight]
-                : (uint16_t)(22 * [settings scaleFactor]);
-            [settings setHeight:themeHeight];
-        }
+            // Prevent GNUstep from loading user-defined AppKit bundles (DriveUI, OnDemand)
+            // into the WM process - they spin on idle sockets and waste CPU.
+            // Must be set before +sharedApplication triggers bundle loading.
+            [[NSUserDefaults standardUserDefaults] setObject:@[]
+                                                      forKey:@"GSAppKitUserBundles"];
 
-        // Create custom NSApplication and set the prepared hybrid event handler
-        [app setDelegate:hybridHandler];
+            // Store compositing preference directly on the event handler
+            app = [UROSWMApplication sharedApplication];
+            hybridHandler = [[URSHybridEventHandler alloc] init];
+            hybridHandler.compositingRequested = enableCompositing;
+
+            // Initialize TitleBar settings - height will be queried from GSTheme below (source: AppearanceMetrics.h)
+            TitleBarSettingsService *settings = [TitleBarSettingsService sharedInstance];
+            XCBPoint closePosition = XCBMakePoint(3.5, 3.8);
+            XCBPoint minimizePosition = XCBMakePoint(3, 8);
+            XCBPoint maximizePosition = XCBMakePoint(3, 3);
+            [settings setClosePosition:closePosition];
+            [settings setMinimizePosition:minimizePosition];
+            [settings setMaximizePosition:maximizePosition];
+
+            // Initialize GSTheme for titlebar decorations
+            //NSLog(@"Initializing GSTheme titlebar integration...");
+            [URSThemeIntegration initializeGSTheme];
+            [URSThemeIntegration enableGSThemeTitleBars];
+
+            // Read GSScaleFactor for HiDPI support (default 1.0)
+            {
+                CGFloat sf = [[NSUserDefaults standardUserDefaults] floatForKey:@"GSScaleFactor"];
+                if (sf == 0) {
+                    sf = [[NSScreen mainScreen] backingScaleFactor];
+                }
+                if (sf == 0) sf = 1.0;
+                [settings setScaleFactor:sf];
+            }
+
+            // Set titlebar height from theme (authoritative source: AppearanceMetrics.h in Eau theme).
+            // The theme now returns pixel-scaled height (multiplied by GSScaleFactor internally).
+            {
+                GSTheme *theme = [GSTheme theme];
+                uint16_t themeHeight = [theme respondsToSelector:@selector(titlebarHeight)]
+                    ? (uint16_t)[theme titlebarHeight]
+                    : (uint16_t)(22 * [settings scaleFactor]);
+                [settings setHeight:themeHeight];
+            }
+
+            // Create custom NSApplication and set the prepared hybrid event handler
+            [app setDelegate:hybridHandler];
         
-        // The run loop carries out the shutdown; the handlers only wake it.
-        terminationWriteFD = [hybridHandler installTerminationPipe];
-        setupSignalHandlers();
+            // The run loop carries out the shutdown; the handlers only wake it.
+            terminationWriteFD = [hybridHandler installTerminationPipe];
+            setupSignalHandlers();
 
-        // Install profiling signal handler (SIGUSR1 dumps stats)
-        ursProfileInstallSignalHandler();
+            // Install profiling signal handler (SIGUSR1 dumps stats)
+            ursProfileInstallSignalHandler();
+        }
 
         // Start NSApplication main loop (replaces blocking XCB event loop)
         @try {
