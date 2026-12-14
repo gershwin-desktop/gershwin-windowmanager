@@ -1,0 +1,3 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+# Talks to the running window manager through Xlib.
+ADDITIONAL_LDFLAGS += -lX11

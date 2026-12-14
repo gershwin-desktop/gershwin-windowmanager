@@ -1024,11 +1024,28 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
 // an isAbove panel raising itself must not re-trigger this for every
 // sibling panel, which reassertAboveFramesForPid: already re-raises in one
 // pass and would otherwise be repeated once per panel for no benefit.
+//
+// An ordinary window is raised to right below the lowest dock, where the
+// dock restack would leave it anyway; raising it to the top first had the
+// window manager move every dock back over it on each click.  Full screen
+// windows and those kept above do go to the top.
 - (void)stackAbove
 {
-    [super stackAbove];
-
     XCBWindow *client = [self childWindowForKey:ClientWindow];
+    XCBWindow *dock = nil;
+
+    if (client && ![client isAbove] && ![client fullScreen]) {
+        dock = [[self connection] lowestMappedDock];
+    }
+    if (dock) {
+        uint32_t values[2] = {[dock window], XCB_STACK_MODE_BELOW};
+        xcb_configure_window([[self connection] connection], [self window],
+                             XCB_CONFIG_WINDOW_SIBLING | XCB_CONFIG_WINDOW_STACK_MODE, values);
+        [[EWMHService sharedInstanceWithConnection:[self connection]] updateNetClientList];
+    } else {
+        [super stackAbove];
+    }
+
     if (client && ![client isAbove]) {
         uint32_t pid = [client pid];
         if (pid > 0) {

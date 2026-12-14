@@ -114,6 +114,8 @@
 - (void) registerWindow:(XCBWindow*) aWindow;
 - (void) unregisterWindow:(XCBWindow *) aWindow;
 - (void) restackDockWindowsAbove;
+/** The lowest dock on screen: ordinary windows are raised to right below it. */
+- (XCBWindow *) lowestMappedDock;
 - (void) reassertAboveFramesForPid:(uint32_t)pid;
 - (void) keepTransientFramesAboveTheirOwners;
 - (void) lowerNormalWindowBeneathAllPeers:(XCBWindow *)aWindow;

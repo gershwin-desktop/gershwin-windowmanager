@@ -438,6 +438,80 @@ static XCBConnection *sharedInstance;
     return order;
 }
 
+// The managed windows of the given types, bottom first as the server
+// stacks them now.
+- (NSArray<XCBWindow *> *)windowsOfTypes:(NSSet<NSString *> *)types
+{
+    NSMutableArray<XCBWindow *> *windows = [NSMutableArray array];
+
+    for (XCBWindow *aWindow in [windowsMap allValues])
+    {
+        if ([types containsObject:[aWindow windowType]])
+            [windows addObject:aWindow];
+    }
+    return [self windowsInStackingOrder:windows];
+}
+
+- (NSArray<XCBWindow *> *)windowsInStackingOrder:(NSArray<XCBWindow *> *)windows
+{
+    NSMutableDictionary<NSNumber *, XCBWindow *> *byId = [NSMutableDictionary dictionary];
+    for (XCBWindow *aWindow in windows)
+        [byId setObject:aWindow forKey:@([aWindow window])];
+
+    NSMutableArray<XCBWindow *> *ordered = [NSMutableArray arrayWithCapacity:[windows count]];
+    for (NSNumber *windowId in [self currentStackingOrderForWindowIds:[byId allKeys]])
+        [ordered addObject:[byId objectForKey:windowId]];
+    return ordered;
+}
+
+// Raises windows to the top keeping the order they already have among
+// themselves.  Windows already on top in that order do not move at all:
+// the server reports nothing for a raise that changes nothing, so neither
+// the compositor nor any client watching the stacking order wakes up.
+- (void)raiseInStackingOrder:(NSArray<XCBWindow *> *)windows
+{
+    id<URSCompositingManaging> compositor = URSCompositor();
+
+    for (XCBWindow *aWindow in [self windowsInStackingOrder:windows])
+    {
+        [aWindow stackAbove];
+        if (compositor && [compositor respondsToSelector:@selector(markStackingOrderDirtyForWindow:)])
+        {
+            [compositor markStackingOrderDirtyForWindow:[aWindow window]];
+        }
+    }
+}
+
+- (XCBWindow *)lowestMappedDock
+{
+    NSString *dockType = [[EWMHService sharedInstanceWithConnection:self] EWMHWMWindowTypeDock];
+
+    for (XCBWindow *aWindow in [self windowsOfTypes:[NSSet setWithObject:dockType]])
+    {
+        if ([aWindow isMapped])
+            return aWindow;
+    }
+    return nil;
+}
+
+// Whether a frame that belongs below the docks is stacked above dock.
+- (BOOL)ordinaryFrameCoversDock:(XCBWindow *)dock
+{
+    NSArray<XCBWindow *> *order = [self windowsInStackingOrder:[windowsMap allValues]];
+    NSUInteger dockIndex = [order indexOfObjectIdenticalTo:dock];
+
+    for (NSUInteger i = dockIndex + 1; i < [order count]; i++)
+    {
+        XCBWindow *aWindow = [order objectAtIndex:i];
+        if (![aWindow isKindOfClass:[XCBFrame class]] || ![aWindow isMapped])
+            continue;
+        XCBWindow *client = [(XCBFrame *)aWindow childWindowForKey:ClientWindow];
+        if (client && ![client isAbove] && ![client fullScreen])
+            return YES;
+    }
+    return NO;
+}
+
 // Most callers have no particular window to favor - they just want the
 // dock/above-state/transient invariants re-asserted after something else
 // changed.  Only a raise ConfigureRequest (stack_mode=Above) knows which
@@ -480,57 +554,34 @@ static XCBConnection *sharedInstance;
     // repair just those instead of repainting the whole screen.
     id<URSCompositingManaging> compositor = URSCompositor();
 
-    for (XCBWindow *aWindow in [windowsMap allValues])
-    {
-        if ([[aWindow windowType] isEqualToString:dockType])
-        {
-            [aWindow stackAbove];
-            if (compositor && [compositor respondsToSelector:@selector(markStackingOrderDirtyForWindow:)])
-            {
-                [compositor markStackingOrderDirtyForWindow:[aWindow window]];
-            }
-        }
-    }
+    // Ordinary windows are raised to right below the docks, so the docks
+    // usually are where they belong already and stay put.
+    XCBWindow *lowestDock = [self lowestMappedDock];
+    BOOL docksCovered = (lowestDock == nil || [self ordinaryFrameCoversDock:lowestDock]);
+    if (docksCovered)
+        [self raiseInStackingOrder:[self windowsOfTypes:[NSSet setWithObject:dockType]]];
 
     // Menu-type windows must remain above the dock so that context menus,
     // popup menus, and dropdown menus are always fully visible.
     // Stack them above the dock after the dock has been raised.
-    {
-        NSString *menuType = [ewmhService EWMHWMWindowTypeMenu];
-        NSString *popupMenuType = [ewmhService EWMHWMWindowTypePopupMenu];
-        NSString *dropdownMenuType = [ewmhService EWMHWMWindowTypeDropdownMenu];
-
-        for (XCBWindow *aWindow in [windowsMap allValues])
-        {
-            NSString *wtype = [aWindow windowType];
-            if ([wtype isEqualToString:menuType] ||
-                [wtype isEqualToString:popupMenuType] ||
-                [wtype isEqualToString:dropdownMenuType])
-            {
-                [aWindow stackAbove];
-                if (compositor && [compositor respondsToSelector:@selector(markStackingOrderDirtyForWindow:)])
-                {
-                    [compositor markStackingOrderDirtyForWindow:[aWindow window]];
-                }
-            }
-        }
-    }
+    NSSet<NSString *> *menuTypes = [NSSet setWithObjects:[ewmhService EWMHWMWindowTypeMenu],
+                                                         [ewmhService EWMHWMWindowTypePopupMenu],
+                                                         [ewmhService EWMHWMWindowTypeDropdownMenu],
+                                                         nil];
+    [self raiseInStackingOrder:[self windowsOfTypes:menuTypes]];
 
     // The docks were just raised above their own popups; put those back on top.
-    {
+    if (docksCovered) {
         NSSet *dockOwnerLeaders = [self dockOwnerLeaders];
+        NSMutableArray<XCBWindow *> *dockPopups = [NSMutableArray array];
 
         for (XCBWindow *aWindow in [windowsMap allValues])
         {
-            if (![aWindow isMapped] ||
-                ![self isDockPopup:aWindow forDockOwnerLeaders:dockOwnerLeaders])
-                continue;
-            [aWindow stackAbove];
-            if (compositor && [compositor respondsToSelector:@selector(markStackingOrderDirtyForWindow:)])
-            {
-                [compositor markStackingOrderDirtyForWindow:[aWindow window]];
-            }
+            if ([aWindow isMapped] &&
+                [self isDockPopup:aWindow forDockOwnerLeaders:dockOwnerLeaders])
+                [dockPopups addObject:aWindow];
         }
+        [self raiseInStackingOrder:dockPopups];
     }
 
     // Fullscreen windows must stay above docks/panels even after restack.
