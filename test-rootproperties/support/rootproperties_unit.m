@@ -143,3 +143,19 @@ int RPRepublishingRepairsTheOffsets(void)
         return repaired;
     }
 }
+
+int RPRestackingKeepsTheClientLists(void)
+{
+    @autoreleasepool {
+        [RPService updateNetClientList];
+        RPSync([RPConnection connection]);
+        RPNotificationsPending();
+        [RPService updateNetClientList];
+        RPSync([RPConnection connection]);
+        int pending = RPNotificationsPending();
+        if (pending != 0) {
+            fprintf(stderr, "%d property notifications\n", pending);
+        }
+        return pending == 0;
+    }
+}

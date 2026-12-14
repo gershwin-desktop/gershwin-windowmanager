@@ -24,6 +24,13 @@
                                             toRect:(XCBRect)endRect;
 @end
 
+@interface EWMHService ()
+// The client lists as last written, by property name.  Windows are raised
+// all the time, mostly without changing either list, and each write wakes
+// every application watching the root window.
+@property (strong, nonatomic) NSMutableDictionary<NSString *, NSData *> *publishedClientLists;
+@end
+
 @implementation EWMHService
 
 @synthesize atoms;
@@ -1651,6 +1658,28 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
     return reply;
 }
 
+- (void) publishClientList:(const xcb_window_t *)windows
+                     count:(uint32_t)count
+                        as:(NSString *)property
+                  onWindow:(XCBWindow *)rootWindow
+{
+    NSData *list = [NSData dataWithBytes:windows length:count * sizeof(xcb_window_t)];
+    if ([[self.publishedClientLists objectForKey:property] isEqualToData:list]) {
+        return;
+    }
+    if (self.publishedClientLists == nil) {
+        self.publishedClientLists = [NSMutableDictionary dictionary];
+    }
+    [self.publishedClientLists setObject:list forKey:property];
+    [self changePropertiesForWindow:rootWindow
+                           withMode:XCB_PROP_MODE_REPLACE
+                       withProperty:property
+                           withType:XCB_ATOM_WINDOW
+                         withFormat:32
+                     withDataLength:count
+                           withData:windows];
+}
+
 - (void) updateNetClientList
 {
     uint32_t size = [connection clientListIndex];
@@ -1658,13 +1687,10 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
     //TODO: with more screens this need to be looped ?
     XCBWindow *rootWindow = [connection rootWindowForScreenNumber:0];
 
-    [self changePropertiesForWindow:rootWindow
-                           withMode:XCB_PROP_MODE_REPLACE
-                       withProperty:EWMHClientList
-                           withType:XCB_ATOM_WINDOW
-                         withFormat:32
-                     withDataLength:size
-                           withData:[connection clientList]];
+    [self publishClientList:[connection clientList]
+                      count:size
+                         as:EWMHClientList
+                   onWindow:rootWindow];
 
     // _NET_CLIENT_LIST_STACKING must reflect actual stacking order (bottom-to-top)
     if (size > 0) {
@@ -1722,21 +1748,12 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
             }
         }
 
-        [self changePropertiesForWindow:rootWindow
-                               withMode:XCB_PROP_MODE_REPLACE
-                           withProperty:EWMHClientListStacking
-                               withType:XCB_ATOM_WINDOW
-                             withFormat:32
-                         withDataLength:stackingCount
-                               withData:stackingList];
+        [self publishClientList:stackingList
+                          count:stackingCount
+                             as:EWMHClientListStacking
+                       onWindow:rootWindow];
     } else {
-        [self changePropertiesForWindow:rootWindow
-                               withMode:XCB_PROP_MODE_REPLACE
-                           withProperty:EWMHClientListStacking
-                               withType:XCB_ATOM_WINDOW
-                             withFormat:32
-                         withDataLength:0
-                               withData:NULL];
+        [self publishClientList:NULL count:0 as:EWMHClientListStacking onWindow:rootWindow];
     }
 
     rootWindow = nil;
