@@ -7,7 +7,7 @@
 
 #import <Foundation/Foundation.h>
 #import "XCBScreen.h"
-#import <xcb/xcb_cursor.h>
+#import <xcb/xcb.h>
 #import "EMousePosition.h"
 
 @class XCBConnection;
@@ -18,7 +18,6 @@
 
 @property (strong, nonatomic) XCBConnection *connection;
 @property (strong, nonatomic) XCBScreen *screen;
-@property (nonatomic) xcb_cursor_context_t *context;
 @property (strong, nonatomic) NSString *cursorPath;
 @property (nonatomic) xcb_cursor_t cursor;
 @property (strong, nonatomic) NSMutableDictionary *cursors;
@@ -50,9 +49,6 @@
 // Load every cursor again at another size; a window showing one of them
 // must be given the new id (cursorIdForPosition:, selectLeftPointerCursor).
 - (void) changePixelSize:(uint32_t)aPixelSize;
-- (BOOL) createContext;
-- (void) destroyContext;
-- (void) destroyCursor;
 
 - (xcb_cursor_t) selectLeftPointerCursor;
 - (xcb_cursor_t) selectResizeCursorForPosition:(MousePosition)position;

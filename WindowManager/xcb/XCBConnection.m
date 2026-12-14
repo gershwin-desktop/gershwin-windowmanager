@@ -1133,7 +1133,6 @@ static XCBConnection *sharedInstance;
         [rootWindow setScreen:screen];
         [rootWindow initCursor];
         [rootWindow showLeftPointerCursor];
-        [[rootWindow cursor] destroyCursor];
 
         xcb_screen_next(&iterator);
         rootWindow = nil;

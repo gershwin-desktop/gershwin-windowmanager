@@ -16,6 +16,8 @@
     xcb_window_t _root;
     xcb_render_pictformat_t _argbFormat;
     NSMutableDictionary *_cursors;   // "name/size" -> NSNumber xcb_cursor_t
+    xcb_cursor_context_t *_defaultSizeContext;  // libxcb-cursor, size 0
+    xcb_font_t _cursorFont;          // the X cursor font, for glyph cursors
 }
 
 + (instancetype)sharedThemeWithConnection:(xcb_connection_t *)connection
@@ -141,6 +143,63 @@
     if (cursor != XCB_NONE)
         [_cursors setObject:[NSNumber numberWithUnsignedInt:cursor] forKey:key];
     return cursor;
+}
+
+/* The theme's cursor at its default size; libxcb-cursor makes a new
+ * cursor on every load, so the result is kept like the sized ones. */
+- (xcb_cursor_t)defaultSizeCursorNamed:(NSString *)name screen:(xcb_screen_t *)screen
+{
+    NSString *key = [NSString stringWithFormat:@"%@/0", name];
+    NSNumber *cached = [_cursors objectForKey:key];
+    if (cached != nil)
+        return [cached unsignedIntValue];
+
+    if (_defaultSizeContext == NULL &&
+        (screen == NULL ||
+         xcb_cursor_context_new(_connection, screen, &_defaultSizeContext) < 0))
+        return XCB_NONE;
+
+    xcb_cursor_t cursor = xcb_cursor_load_cursor(_defaultSizeContext, [name UTF8String]);
+    if (cursor != XCB_NONE)
+        [_cursors setObject:[NSNumber numberWithUnsignedInt:cursor] forKey:key];
+    return cursor;
+}
+
+/* The cursor from the X cursor font, for a theme without the cursor. */
+- (xcb_cursor_t)glyphCursor:(uint16_t)glyph
+{
+    NSString *key = [NSString stringWithFormat:@"glyph/%u", glyph];
+    NSNumber *cached = [_cursors objectForKey:key];
+    if (cached != nil)
+        return [cached unsignedIntValue];
+
+    if (_cursorFont == XCB_NONE) {
+        xcb_font_t font = xcb_generate_id(_connection);
+        xcb_generic_error_t *error = xcb_request_check(
+            _connection, xcb_open_font_checked(_connection, font, 6, "cursor"));
+        if (error != NULL) {
+            free(error);
+            return XCB_NONE;
+        }
+        _cursorFont = font;
+    }
+
+    /* The mask is the next glyph, black on white like XCreateFontCursor. */
+    xcb_cursor_t cursor = xcb_generate_id(_connection);
+    xcb_create_glyph_cursor(_connection, cursor, _cursorFont, _cursorFont, glyph, glyph + 1,
+                            0, 0, 0, 0xFFFF, 0xFFFF, 0xFFFF);
+    [_cursors setObject:[NSNumber numberWithUnsignedInt:cursor] forKey:key];
+    return cursor;
+}
+
+- (xcb_cursor_t)cursorNamed:(NSString *)name
+                       size:(uint32_t)size
+                      glyph:(uint16_t)glyph
+                     screen:(xcb_screen_t *)screen
+{
+    xcb_cursor_t cursor = size > 0 ? [self cursorNamed:name size:size]
+                                   : [self defaultSizeCursorNamed:name screen:screen];
+    return cursor != XCB_NONE ? cursor : [self glyphCursor:glyph];
 }
 
 @end

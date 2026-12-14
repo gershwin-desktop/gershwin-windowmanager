@@ -23,7 +23,6 @@
 @implementation XCBCursor
 
 @synthesize connection;
-@synthesize context;
 @synthesize screen;
 @synthesize cursorPath;
 @synthesize cursor;
@@ -67,15 +66,6 @@
     connection = aConnection;
     screen = aScreen;
     pixelSize = aPixelSize;
-
-    BOOL success = [self createContext];
-
-    if (!success)
-    {
-        NSLog(@"Error creating a new cursor context: %d", success);
-        return self;
-    }
-
     cursors = [[NSMutableDictionary alloc] init];
 
     // Use standard X11 cursor font names (same as XCreateFontCursor)
@@ -104,30 +94,15 @@
 
 - (void) loadCursors
 {
-    // Open the legacy X cursor font for fallback
-    xcb_font_t cursorFont = xcb_generate_id([connection connection]);
-    xcb_void_cookie_t fontCookie = xcb_open_font_checked([connection connection], cursorFont, 6, "cursor");
-    xcb_generic_error_t *fontError = xcb_request_check([connection connection], fontCookie);
-    if (fontError)
-    {
-        NSLog(@"Warning: Failed to open X cursor font (error code %d), glyph fallback unavailable", fontError->error_code);
-        free(fontError);
-        cursorFont = 0;
-    }
-
-    // Load each cursor from theme, falling back to X cursor font glyph
-    [self loadCursor:leftPointerName glyphIndex:XC_left_ptr font:cursorFont];
-    [self loadCursor:resizeBottomCursorName glyphIndex:XC_bottom_side font:cursorFont];
-    [self loadCursor:resizeRightCursorName glyphIndex:XC_right_side font:cursorFont];
-    [self loadCursor:resizeLeftCursorName glyphIndex:XC_left_side font:cursorFont];
-    [self loadCursor:resizeBottomRightCornerCursorName glyphIndex:XC_bottom_right_corner font:cursorFont];
-    [self loadCursor:resizeTopLeftCornerCursorName glyphIndex:XC_top_left_corner font:cursorFont];
-    [self loadCursor:resizeTopRightCornerCursorName glyphIndex:XC_top_right_corner font:cursorFont];
-    [self loadCursor:resizeBottomLeftCornerCursorName glyphIndex:XC_bottom_left_corner font:cursorFont];
-    [self loadCursor:resizeTopCursorName glyphIndex:XC_top_side font:cursorFont];
-
-    if (cursorFont != 0)
-        xcb_close_font([connection connection], cursorFont);
+    [self loadCursor:leftPointerName glyphIndex:XC_left_ptr];
+    [self loadCursor:resizeBottomCursorName glyphIndex:XC_bottom_side];
+    [self loadCursor:resizeRightCursorName glyphIndex:XC_right_side];
+    [self loadCursor:resizeLeftCursorName glyphIndex:XC_left_side];
+    [self loadCursor:resizeBottomRightCornerCursorName glyphIndex:XC_bottom_right_corner];
+    [self loadCursor:resizeTopLeftCornerCursorName glyphIndex:XC_top_left_corner];
+    [self loadCursor:resizeTopRightCornerCursorName glyphIndex:XC_top_right_corner];
+    [self loadCursor:resizeBottomLeftCornerCursorName glyphIndex:XC_bottom_left_corner];
+    [self loadCursor:resizeTopCursorName glyphIndex:XC_top_side];
 }
 
 - (xcb_cursor_t) selectLeftPointerCursor
@@ -253,40 +228,14 @@
     return cursor;
 }
 
-- (void) loadCursor:(NSString *)name glyphIndex:(uint16_t)glyph font:(xcb_font_t)cursorFont
+/* Every frame shows the same cursors: they come from the shared
+ * URSCursorTheme cache, which makes each one once, so a frame owns no X
+ * cursor and closing its window leaves none behind. */
+- (void) loadCursor:(NSString *)name glyphIndex:(uint16_t)glyph
 {
-    if (pixelSize > 0)
-        cursor = [[URSCursorTheme sharedThemeWithConnection:[connection connection]
-                                                       root:[screen screen]->root]
-                  cursorNamed:name size:pixelSize];
-    else
-        cursor = xcb_cursor_load_cursor(context, [name UTF8String]);
-
-    if (cursor == 0)
-    {
-        //NSLog(@"Cursor '%@': theme lookup returned 0, using X cursor font fallback (glyph %u)", name, glyph);
-        if (cursorFont != 0)
-        {
-            cursor = xcb_generate_id([connection connection]);
-            xcb_create_glyph_cursor([connection connection],
-                                    cursor,
-                                    cursorFont,         // source font
-                                    cursorFont,         // mask font
-                                    glyph,              // source glyph
-                                    glyph + 1,          // mask glyph (convention: source + 1)
-                                    0, 0, 0,            // foreground RGB (black)
-                                    0xFFFF, 0xFFFF, 0xFFFF);  // background RGB (white)
-        }
-        else
-        {
-            //NSLog(@"Warning: No cursor font available, cursor '%@' will be unavailable", name);
-        }
-    }
-    else
-    {
-        //NSLog(@"Cursor '%@': loaded from theme (id %u)", name, cursor);
-    }
-
+    cursor = [[URSCursorTheme sharedThemeWithConnection:[connection connection]
+                                                   root:[screen screen]->root]
+              cursorNamed:name size:pixelSize glyph:glyph screen:[screen screen]];
     [cursors setObject:[NSNumber numberWithUnsignedInt:cursor] forKey:name];
 }
 
@@ -308,29 +257,6 @@
     return [[cursors objectForKey:name] unsignedIntValue];
 }
 
-- (BOOL) createContext
-{
-    int success = xcb_cursor_context_new([connection connection], [screen screen], &context);
-
-    if (success < 0)
-        return NO;
-
-    return YES;
-}
-
-- (void) destroyContext
-{
-    xcb_cursor_context_free(context);
-}
-
-- (void) destroyCursor
-{
-    /* Sized cursors belong to the shared URSCursorTheme cache. */
-    if (pixelSize > 0)
-        return;
-    xcb_free_cursor([connection connection], cursor);
-}
-
 - (void) dealloc
 {
     connection = nil;
@@ -347,11 +273,6 @@
     resizeRightCursorName = nil;
     resizeBottomCursorName = nil;
     leftPointerName = nil;
-
-    if (context != NULL)
-        [self destroyContext];
-
-
 }
 
 @end

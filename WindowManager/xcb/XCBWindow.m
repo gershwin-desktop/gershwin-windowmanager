@@ -152,6 +152,10 @@
 
 - (xcb_void_cookie_t)createGraphicContextWithMask:(uint32_t)aMask andValues:(uint32_t *)theValues
 {
+    /* -createPixmap runs again whenever a title bar changes size or depth;
+     * the context it made before would otherwise stay with the X server. */
+    if (graphicContextId != 0)
+        xcb_free_gc([connection connection], graphicContextId);
     graphicContextId = xcb_generate_id([connection connection]);
     xcb_void_cookie_t gcCookie = xcb_create_gc([connection connection],
                                                graphicContextId,
@@ -165,6 +169,7 @@
 - (void)destroyGraphicsContext
 {
     xcb_free_gc([connection connection], graphicContextId);
+    graphicContextId = 0;
 }
 
 - (void) initCursor

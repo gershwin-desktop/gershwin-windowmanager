@@ -14,6 +14,7 @@
 
 #import <Foundation/Foundation.h>
 #import <xcb/xcb.h>
+#import <xcb/xcb_cursor.h>
 
 @interface URSCursorTheme : NSObject
 
@@ -23,5 +24,14 @@
 // The theme's cursor `name` at `size` pixels, XCB_NONE when the theme has
 // no cursor of that name or `size` is 0.
 - (xcb_cursor_t)cursorNamed:(NSString *)name size:(uint32_t)size;
+
+/* A cursor for a window frame: the theme's cursor at size, 0 for the
+ * theme's default size (libxcb-cursor), else glyph of the X cursor font.
+ * Every cursor is made once and kept while the window manager runs, so
+ * the frames share them and closing a window frees nothing here. */
+- (xcb_cursor_t)cursorNamed:(NSString *)name
+                       size:(uint32_t)size
+                      glyph:(uint16_t)glyph
+                     screen:(xcb_screen_t *)screen;
 
 @end

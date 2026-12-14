@@ -1,0 +1,4 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+# This test counts the running window manager's X resources with the
+# X-Resource extension; libXRes ships without a development link.
+ADDITIONAL_LDFLAGS += -lX11 -l:libXRes.so.1
