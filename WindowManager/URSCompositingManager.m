@@ -2366,9 +2366,9 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
         xcb_xfixes_destroy_region(conn, cw.extents);
         cw.extents = XCB_NONE;
     }
-
-    // Mark stacking order dirty (window moved)
-    self.stackingOrderDirty = YES;
+    /* The stacking order stays: a restack arrives with its own above-sibling
+     * (noteStackPosition:forWindow:), and rebuilding the cache asks the X
+     * server for the whole window tree, on every frame of a drag. */
 }
 
 - (void)invalidateWindowPixmap:(xcb_window_t)windowId {
