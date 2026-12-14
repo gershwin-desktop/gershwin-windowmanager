@@ -48,4 +48,14 @@
 + (NSArray<NSNumber *> *)idsAbovePalettesInStackingOrder:(NSArray<NSNumber *> *)currentStackingOrder
                                                   levels:(NSDictionary<NSNumber *, NSNumber *> *)levels;
 
+// The order to re-raise an application's windows that are kept above its
+// others (floating panels, and the alerts and sheets they run) so that a
+// higher _GNUSTEP_WM_ATTR window level ends up higher: a modal alert
+// (NSModalPanelWindowLevel) above the floating panel that ran it.
+// currentStackingOrder: their ids, bottom-most first.  levels: their window
+// levels; an id without one counts as the lowest.  Returns all the ids,
+// lowest level first, equal levels in their current relative order.
++ (NSArray<NSNumber *> *)idsInLevelOrder:(NSArray<NSNumber *> *)currentStackingOrder
+                                  levels:(NSDictionary<NSNumber *, NSNumber *> *)levels;
+
 @end

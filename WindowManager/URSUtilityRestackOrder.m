@@ -94,4 +94,21 @@
     return order;
 }
 
++ (NSArray<NSNumber *> *)idsInLevelOrder:(NSArray<NSNumber *> *)currentStackingOrder
+                                  levels:(NSDictionary<NSNumber *, NSNumber *> *)levels
+{
+    // Insertion keeps equal levels in their current order, which a plain
+    // sort does not promise; these lists hold a handful of windows.
+    NSMutableArray<NSNumber *> *order = [NSMutableArray array];
+    for (NSNumber *windowId in currentStackingOrder)
+    {
+        int32_t level = [[levels objectForKey:windowId] intValue];
+        NSUInteger at = [order count];
+        while (at > 0 && [[levels objectForKey:[order objectAtIndex:at - 1]] intValue] > level)
+            at--;
+        [order insertObject:windowId atIndex:at];
+    }
+    return order;
+}
+
 @end

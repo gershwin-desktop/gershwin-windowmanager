@@ -138,6 +138,28 @@ int main(void)
       "a window that publishes no level is left where it is");
   }
 
+  // Force Quit: a floating panel (NSFloatingWindowLevel) and the alert it
+  // runs (NSModalPanelWindowLevel), both framed and both kept above their
+  // application's windows.  Re-asserting them raised the frames in
+  // dictionary order, so the panel could end up over its own alert.
+  {
+    NSArray *serverOrder = @[ @(0xa00001), @(0xa00002), @(0xa00003) ];
+    NSDictionary *levels = @{
+      @(0xa00001): @(100),   // the alert, NSModalPanelWindowLevel
+      @(0xa00002): @(2),     // the panel, NSFloatingWindowLevel
+      @(0xa00003): @(2),     // another floating panel
+    };
+    NSArray *order = [URSUtilityRestackOrder idsInLevelOrder:serverOrder levels:levels];
+    NSArray *want = @[ @(0xa00002), @(0xa00003), @(0xa00001) ];
+    PASS_EQUAL(order, want,
+      "above windows are raised by level, the highest last, equal levels in their own order");
+
+    order = [URSUtilityRestackOrder idsInLevelOrder:@[ @(0xa00004), @(0xa00002) ]
+                                             levels:@{ @(0xa00002): @(2) }];
+    want = @[ @(0xa00004), @(0xa00002) ];
+    PASS_EQUAL(order, want, "a window that publishes no level goes first");
+  }
+
   [arp release];
   return 0;
 }

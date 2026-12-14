@@ -801,12 +801,27 @@ static XCBConnection *sharedInstance;
         compositor = [compositorClass performSelector:@selector(sharedManager)];
     }
 
+    // Raised by their clients' levels, the highest last: a floating panel
+    // and the alert it runs are both kept above, and in the order the
+    // dictionary handed them out the panel could cover its own alert
+    // (Force Quit Applications and its confirmation).
+    EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self];
+    NSMutableDictionary<NSNumber *, NSNumber *> *frameLevels = [NSMutableDictionary dictionary];
     for (XCBWindow *aWindow in [windowsMap allValues]) {
         if (![aWindow isKindOfClass:[XCBFrame class]]) continue;
         XCBFrame *aFrame = (XCBFrame *)aWindow;
         XCBWindow *aClient = [aFrame childWindowForKey:ClientWindow];
         if (!aClient || ![aClient isAbove]) continue;
         if ([aClient pid] != pid) continue;
+        int32_t level = 0;
+        [ewmhService clientWindowLevel:&level forWindow:aClient];
+        [frameLevels setObject:@(level) forKey:@([aFrame window])];
+    }
+    NSArray<NSNumber *> *frameOrder = [URSUtilityRestackOrder
+        idsInLevelOrder:[self currentStackingOrderForWindowIds:[frameLevels allKeys]]
+                 levels:frameLevels];
+    for (NSNumber *frameId in frameOrder) {
+        XCBWindow *aFrame = [self windowForXCBId:[frameId unsignedIntValue]];
         [aFrame stackAbove];
         if (compositor && [compositor respondsToSelector:@selector(markStackingOrderDirtyForWindow:)])
         {
@@ -819,7 +834,6 @@ static XCBConnection *sharedInstance;
     // higher level than the palettes: a tooltip of a palette's own control
     // showed behind that palette.  Unmapped ones count too: libs-back
     // raises a tooltip before it maps it, so this runs while it is unmapped.
-    EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self];
     NSMutableDictionary<NSNumber *, NSNumber *> *levels = [NSMutableDictionary dictionary];
     for (XCBWindow *aWindow in [windowsMap allValues]) {
         if ([aWindow pid] != pid || [aWindow decorated]) continue;
