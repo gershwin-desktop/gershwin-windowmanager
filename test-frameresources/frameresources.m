@@ -8,8 +8,9 @@
 // and the cursor font from the X server.  They have to go back when the
 // window closes: the server keeps them as long as the window manager runs,
 // so a session that opens windows all day grows the X server without end.
-// Counts the window manager's cursors, fonts and graphics contexts with the
-// X-Resource extension before and after windows come and go.
+// Counts the window manager's cursors, fonts, graphics contexts and pixmaps
+// with the X-Resource extension before and after windows come and go or
+// change size.
 //
 // Needs a live X server with the window manager running.
 // Run with:  gnustep-tests test-frameresources
@@ -119,6 +120,38 @@ static void openAndCloseWindow(Display *dpy)
   usleep(1500000);
 }
 
+/* Resizes a framed window a few times: the title bar gets new pixmaps for
+ * each width, and the ones they replace have to go back. */
+static int pixmapsLeftByResizing(Display *dpy, XID base)
+{
+  Window w = XCreateSimpleWindow(dpy, DefaultRootWindow(dpy), 100, 100, 240, 120, 0, 0,
+                                 WhitePixel(dpy, DefaultScreen(dpy)));
+  XStoreName(dpy, w, "Frame resources");
+  XMapWindow(dpy, w);
+  XSync(dpy, False);
+  for (int i = 0; i < 40 && !isFramed(dpy, w); i++) {
+    usleep(50000);
+  }
+  usleep(500000);
+  XResizeWindow(dpy, w, 260, 120);
+  XSync(dpy, False);
+  usleep(500000);
+  unsigned int pixmaps = resourceCount(dpy, base, "PIXMAP");
+  for (int i = 0; i < kWindows; i++) {
+    XResizeWindow(dpy, w, (unsigned int)(280 + 20 * i), 120);
+    XSync(dpy, False);
+    usleep(300000);
+  }
+  XResizeWindow(dpy, w, 260, 120);
+  XSync(dpy, False);
+  usleep(500000);
+  int more = (int)resourceCount(dpy, base, "PIXMAP") - (int)pixmaps;
+  XDestroyWindow(dpy, w);
+  XSync(dpy, False);
+  usleep(1500000);
+  return more;
+}
+
 int main(void)
 {
   NSAutoreleasePool *arp = [NSAutoreleasePool new];
@@ -138,6 +171,7 @@ int main(void)
   unsigned int cursors = resourceCount(dpy, base, "CURSOR");
   unsigned int fonts = resourceCount(dpy, base, "FONT");
   unsigned int gcs = resourceCount(dpy, base, "GC");
+  unsigned int framePixmaps = resourceCount(dpy, base, "PIXMAP");
 
   for (int i = 0; i < kWindows; i++) {
     openAndCloseWindow(dpy);
@@ -146,9 +180,15 @@ int main(void)
   int moreCursors = (int)resourceCount(dpy, base, "CURSOR") - (int)cursors;
   int moreFonts = (int)resourceCount(dpy, base, "FONT") - (int)fonts;
   int moreGCs = (int)resourceCount(dpy, base, "GC") - (int)gcs;
+  int moreFramePixmaps = (int)resourceCount(dpy, base, "PIXMAP") - (int)framePixmaps;
   PASS(moreCursors <= 0, "closed windows leave no cursors behind (%d more)", moreCursors);
   PASS(moreFonts <= 0, "closed windows leave no fonts behind (%d more)", moreFonts);
   PASS(moreGCs <= 0, "closed windows leave no graphics contexts behind (%d more)", moreGCs);
+  PASS(moreFramePixmaps <= 0, "closed windows leave no pixmaps behind (%d more)",
+       moreFramePixmaps);
+
+  int morePixmaps = pixmapsLeftByResizing(dpy, base);
+  PASS(morePixmaps <= 0, "resizing a window leaves no pixmaps behind (%d more)", morePixmaps);
   END_SET("frame resources")
 
   if (dpy != NULL) {
