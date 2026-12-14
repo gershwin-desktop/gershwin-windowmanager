@@ -415,6 +415,30 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
     return NO;
 }
 
+/* Replaces a property, unless it already holds exactly this value.  The
+   window manager publishes its properties again from time to time in case
+   another client overwrote them, and every write sends PropertyNotify to
+   each client watching the window: for the root window, every
+   application. */
+static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window,
+                                     xcb_atom_t property, xcb_atom_t type, uint8_t format,
+                                     uint32_t length, const void *data)
+{
+    uint32_t bytes = length * (format / 8);
+    // One 32-bit unit more than the value, so a longer one shows as such.
+    xcb_get_property_reply_t *reply = xcb_get_property_reply(
+        conn, xcb_get_property(conn, 0, window, property, type, 0, (bytes + 3) / 4 + 1), NULL);
+    BOOL same = reply && reply->type == type && reply->format == format &&
+                reply->bytes_after == 0 &&
+                (uint32_t)xcb_get_property_value_length(reply) == bytes &&
+                memcmp(xcb_get_property_value(reply), data, bytes) == 0;
+    free(reply);
+    if (!same) {
+        xcb_change_property(conn, XCB_PROP_MODE_REPLACE, window, property, type, format, length,
+                            data);
+    }
+}
+
 /* Other clients add their own atoms to _NET_SUPPORTED (Menu advertises its
    global-menu atoms there, which apps check before exporting their menus).
    Replacing the list on every reassertion would wipe those, so keep foreign
@@ -585,47 +609,25 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
                  onRootWindow:[rootWindow window]];
 
     xcb_window_t wmXcbWindow = [wmWindow window];
+    xcb_connection_t *conn = [connection connection];
+    xcb_atom_t check = [[[atomService cachedAtoms] objectForKey:EWMHSupportingWMCheck] unsignedIntValue];
 
-    // Set _NET_SUPPORTING_WM_CHECK on root pointing to WM window
-    xcb_change_property([connection connection],
-                        XCB_PROP_MODE_REPLACE,
-                        [rootWindow window],
-                        [[[atomService cachedAtoms] objectForKey:EWMHSupportingWMCheck] unsignedIntValue],
-                        XCB_ATOM_WINDOW,
-                        32,
-                        1,
-                        &wmXcbWindow);
+    // _NET_SUPPORTING_WM_CHECK on root and on the WM window, pointing to it
+    replacePropertyIfChanged(conn, [rootWindow window], check, XCB_ATOM_WINDOW, 32, 1,
+                             &wmXcbWindow);
+    replacePropertyIfChanged(conn, wmXcbWindow, check, XCB_ATOM_WINDOW, 32, 1, &wmXcbWindow);
 
-    // Set _NET_SUPPORTING_WM_CHECK on WM window pointing to itself
-    xcb_change_property([connection connection],
-                        XCB_PROP_MODE_REPLACE,
-                        wmXcbWindow,
-                        [[[atomService cachedAtoms] objectForKey:EWMHSupportingWMCheck] unsignedIntValue],
-                        XCB_ATOM_WINDOW,
-                        32,
-                        1,
-                        &wmXcbWindow);
+    // _NET_WM_NAME on the WM window
+    replacePropertyIfChanged(conn, wmXcbWindow,
+                             [[[atomService cachedAtoms] objectForKey:EWMHWMName] unsignedIntValue],
+                             [[[atomService cachedAtoms] objectForKey:UTF8_STRING] unsignedIntValue],
+                             8, 6, "uroswm");
 
-    // Set _NET_WM_NAME on WM window
-    xcb_change_property([connection connection],
-                        XCB_PROP_MODE_REPLACE,
-                        wmXcbWindow,
-                        [[[atomService cachedAtoms] objectForKey:EWMHWMName] unsignedIntValue],
-                        [[[atomService cachedAtoms] objectForKey:UTF8_STRING] unsignedIntValue],
-                        8,
-                        6,
-                        "uroswm");
-
-    // Set _NET_WM_PID on WM window
-    int pid = getpid();
-    xcb_change_property([connection connection],
-                        XCB_PROP_MODE_REPLACE,
-                        wmXcbWindow,
-                        [[[atomService cachedAtoms] objectForKey:EWMHWMPid] unsignedIntValue],
-                        XCB_ATOM_CARDINAL,
-                        32,
-                        1,
-                        &pid);
+    // _NET_WM_PID on the WM window
+    uint32_t pid = (uint32_t)getpid();
+    replacePropertyIfChanged(conn, wmXcbWindow,
+                             [[[atomService cachedAtoms] objectForKey:EWMHWMPid] unsignedIntValue],
+                             XCB_ATOM_CARDINAL, 32, 1, &pid);
 
     rootAtoms = nil;
 }
@@ -1907,12 +1909,9 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
         offsets[i*4 + 3] = cb;           /* bottom */
     }
 
-    [self changePropertiesForWindow:aRootWindow
-                           withMode:XCB_PROP_MODE_REPLACE
-                       withProperty:GNUStepFrameOffset
-                           withType:XCB_ATOM_CARDINAL
-                         withFormat:16 withDataLength:60
-                           withData:offsets];
+    replacePropertyIfChanged([connection connection], [aRootWindow window],
+                             [atomService atomFromCachedAtomsWithKey:GNUStepFrameOffset],
+                             XCB_ATOM_CARDINAL, 16, 60, offsets);
 }
 
 #pragma mark - EWMH Client Window Properties
