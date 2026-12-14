@@ -8,6 +8,7 @@
 
 #import "XCBTitleBar.h"
 #import "URSThemeIntegration.h"
+#import "URSCompositorLookup.h"
 #import <AppKit/AppKit.h>
 #import <math.h>
 
@@ -543,20 +544,15 @@ static const int SPINNER_DIR[8][2] = {
                                XCBMakeSize((uint16_t)size + 1, (uint16_t)size + 1));
     [self drawArea:blit];
 
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)])
+    id<URSCompositorShadeAPI> spinnerCompositor = URSCompositor();
+    if (spinnerCompositor)
     {
-        id<URSCompositorShadeAPI> spinnerCompositor =
-            [compositorClass performSelector:@selector(sharedManager)];
-        if (spinnerCompositor)
-        {
-            xcb_window_t repaintTarget = [[self parentWindow] isKindOfClass:[XCBFrame class]]
-                ? [[self parentWindow] window] : [self window];
-            if ([spinnerCompositor respondsToSelector:@selector(invalidateWindowPixmap:)])
-                [spinnerCompositor invalidateWindowPixmap:repaintTarget];
-            if ([spinnerCompositor respondsToSelector:@selector(repairRegionForWindow:)])
-                [spinnerCompositor repairRegionForWindow:repaintTarget];
-        }
+        xcb_window_t repaintTarget = [[self parentWindow] isKindOfClass:[XCBFrame class]]
+            ? [[self parentWindow] window] : [self window];
+        if ([spinnerCompositor respondsToSelector:@selector(invalidateWindowPixmap:)])
+            [spinnerCompositor invalidateWindowPixmap:repaintTarget];
+        if ([spinnerCompositor respondsToSelector:@selector(repairRegionForWindow:)])
+            [spinnerCompositor repairRegionForWindow:repaintTarget];
     }
 
     xcb_flush(conn);

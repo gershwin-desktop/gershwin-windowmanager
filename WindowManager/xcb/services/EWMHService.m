@@ -15,19 +15,13 @@
 #import "XCBTypes.h"
 #import "URSThemeIntegration.h"
 #import "URSActiveApplicationPolicy.h"
+#import "URSCompositorLookup.h"
 #import <unistd.h>
 
 @protocol URSCompositingManaging <NSObject>
-+ (instancetype)sharedManager;
-- (BOOL)compositingActive;
 - (void)animateWindowRestore:(xcb_window_t)windowId
                                         fromRect:(XCBRect)startRect
                                             toRect:(XCBRect)endRect;
-+ (void)animateZoomRectsFromRect:(XCBRect)startRect
-                          toRect:(XCBRect)endRect
-                      connection:(XCBConnection *)connection
-                          screen:(xcb_screen_t *)screen
-                        duration:(NSTimeInterval)duration;
 @end
 
 @implementation EWMHService
@@ -741,17 +735,7 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
         ? [(XCBFrame *)parent decorationScaleFactor] : 0;
     uint16_t titleHeight = [settings heightForUtility:utility scaleFactor:frameFactor];
 
-    BOOL compositorActive = NO;
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)])
-    {
-        id<URSCompositingManaging> compositor = [compositorClass performSelector:@selector(sharedManager)];
-        if (compositor && [compositor respondsToSelector:@selector(compositingActive)] &&
-            [compositor compositingActive])
-        {
-            compositorActive = YES;
-        }
-    }
+    BOOL compositorActive = URSActiveCompositor() != nil;
 
     CGFloat sf = frameFactor > 0 ? frameFactor : [settings scaleFactor];
     // A theme with its own window frame (Aaron's Platinum border) sets the
@@ -994,21 +978,12 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
                     }
                 }
 
-                Class compositorClass = NSClassFromString(@"URSCompositingManager");
-                if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)])
+                id<URSCompositingManaging> compositor = URSActiveCompositor();
+                if ([compositor respondsToSelector:@selector(animateWindowRestore:fromRect:toRect:)])
                 {
-                    id<URSCompositingManaging> compositor = [compositorClass performSelector:@selector(sharedManager)];
-                    if (compositor && [compositor respondsToSelector:@selector(compositingActive)] &&
-                        [compositor compositingActive])
-                    {
-                        XCBRect endRect = [restoreTarget windowRect];
-                        if ([compositor respondsToSelector:@selector(animateWindowRestore:fromRect:toRect:)])
-                        {
-                            [compositor animateWindowRestore:[restoreTarget window]
-                                                  fromRect:iconRect
-                                                    toRect:endRect];
-                        }
-                    }
+                    [compositor animateWindowRestore:[restoreTarget window]
+                                          fromRect:iconRect
+                                            toRect:[restoreTarget windowRect]];
                 }
             }
         }
@@ -1916,17 +1891,7 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
     TitleBarSettingsService *settings = [TitleBarSettingsService sharedInstance];
     uint16_t titleHeight = [settings heightDefined] ? [settings height] : [settings defaultHeight];
 
-    BOOL compositorActive = NO;
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)])
-    {
-        id<URSCompositingManaging> compositor = [compositorClass performSelector:@selector(sharedManager)];
-        if (compositor && [compositor respondsToSelector:@selector(compositingActive)] &&
-            [compositor compositingActive])
-        {
-            compositorActive = YES;
-        }
-    }
+    BOOL compositorActive = URSActiveCompositor() != nil;
 
     CGFloat sf = [settings scaleFactor];
     uint16_t cb = compositorActive ? 0 : (uint16_t)sf;

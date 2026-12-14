@@ -18,13 +18,14 @@
 #import "XCBAtomService.h"
 #import "URSShapePath.h"
 #import "URSShapePathCompositing.h"
+#import "URSCompositorLookup.h"
 #import "URSGrowBoxZone.h"
 #import "URSFrameMove.h"
 #import "URSLiveMiniatureController.h"
 
-// Loose typing for the compositor, mirroring the NSClassFromString lookup
-// the xcb layer uses everywhere; keeps URSCompositingManager.h out of here.
-// Call sites are guarded by respondsToSelector.
+// Loose typing for the compositor, which the xcb layer finds by name
+// (URSCompositor); keeps URSCompositingManager.h out of here.  Call sites
+// are guarded by respondsToSelector.
 @protocol URSCompositorShadeAPI <NSObject>
 - (void)invalidateWindowPixmap:(xcb_window_t)windowId;
 - (void)performRepairNow;
@@ -35,12 +36,6 @@
 
 #import <AppKit/NSScroller.h>
 #import <GNUstepGUI/GSTheme.h>
-
-// Protocol for compositor manager to check if compositing is active
-@protocol URSCompositingManaging <NSObject>
-+ (instancetype)sharedManager;
-- (BOOL)compositingActive;
-@end
 
 // Informal protocol for theme-driven resize zones
 // Themes implementing these methods enable the resize zone protocol
@@ -283,14 +278,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
  * wide it is. Read again whenever the theme or the scale factor changes. */
 - (void) updateClientBorder
 {
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    BOOL compositing = NO;
-
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-        id manager = [compositorClass sharedManager];
-        if ([manager respondsToSelector:@selector(compositingActive)])
-            compositing = [manager compositingActive];
-    }
+    BOOL compositing = URSActiveCompositor() != nil;
     self.clientBorder = (int)URSClientBorderFor([self effectiveScaleFactor], compositing,
                                                 [URSThemeIntegration frameBorderWidthAtScaleFactor:self.decorationScaleFactor]);
 }
@@ -376,14 +364,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     [rootVisual setVisualTypeForScreen:scr];
 
     // Check if compositor is active for ARGB alpha transparency support
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    BOOL compositorActive = NO;
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-        id manager = [compositorClass sharedManager];
-        if ([manager respondsToSelector:@selector(compositingActive)]) {
-            compositorActive = [manager compositingActive];
-        }
-    }
+    BOOL compositorActive = URSActiveCompositor() != nil;
 
     // Now that the compositor state is definitive, and again on every theme
     // change, since the theme has the last word on it.
@@ -1108,12 +1089,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
 
 - (id<URSShapePathCompositing>)activeCompositor
 {
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (![compositorClass respondsToSelector:@selector(sharedManager)]) {
-        return nil;
-    }
-    id<URSShapePathCompositing> manager = [compositorClass performSelector:@selector(sharedManager)];
-    return [manager compositingActive] ? manager : nil;
+    return URSActiveCompositor();
 }
 
 // A client with an outline of its own (_WM_SHAPE_PATH, e.g. a curved
@@ -1909,15 +1885,11 @@ void resizeFromAngleForEvent(xcb_motion_notify_event_t *anEvent,
          self.restoreOpacityAfterShade = NO;
      }
 
-     Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)])
-    {
-        id<URSCompositorShadeAPI> compositor = [compositorClass performSelector:@selector(sharedManager)];
-        if (compositor && [compositor respondsToSelector:@selector(invalidateWindowPixmap:)])
-            [compositor invalidateWindowPixmap:[self window]];
-        if (compositor && [compositor respondsToSelector:@selector(performRepairNow)])
-            [compositor performRepairNow];
-    }
+    id<URSCompositorShadeAPI> compositor = URSCompositor();
+    if ([compositor respondsToSelector:@selector(invalidateWindowPixmap:)])
+        [compositor invalidateWindowPixmap:[self window]];
+    if ([compositor respondsToSelector:@selector(performRepairNow)])
+        [compositor performRepairNow];
 }
 
 // Roller-blind animation: step the REAL frame height through intermediate
@@ -2110,11 +2082,7 @@ void resizeFromAngleForEvent(xcb_motion_notify_event_t *anEvent,
 // frees and recreates the composite picture.
 - (void)paintContentBeforeShadeRoll
 {
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (!compositorClass || ![compositorClass respondsToSelector:@selector(sharedManager)])
-        return;
-
-    id<URSCompositorShadeAPI> compositor = [compositorClass performSelector:@selector(sharedManager)];
+    id<URSCompositorShadeAPI> compositor = URSCompositor();
     if (!compositor)
         return;
 
@@ -2197,12 +2165,8 @@ void resizeFromAngleForEvent(xcb_motion_notify_event_t *anEvent,
 
 - (void)setCompositeOpacity:(CGFloat)opacity
 {
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (!compositorClass || ![compositorClass respondsToSelector:@selector(sharedManager)])
-        return;
-
-    id<URSCompositorShadeAPI> compositor = [compositorClass performSelector:@selector(sharedManager)];
-    if (!compositor || ![compositor respondsToSelector:@selector(setWindowOpacity:forWindow:)])
+    id<URSCompositorShadeAPI> compositor = URSCompositor();
+    if (![compositor respondsToSelector:@selector(setWindowOpacity:forWindow:)])
         return;
 
     // The frame (WM decoration / titlebar) and the client (window content)
@@ -2239,18 +2203,10 @@ static const NSTimeInterval URSWindowTitleActivityWindow = 2.0;
      // Pixel changes produced by a window animation (birth, close, minimize,
      // restore, shrink) are the WM's own transform repaints, not genuine
      // client activity, so they must not trigger or refresh the spinner.
-     Class compositorClass = NSClassFromString(@"URSCompositingManager");
-     if (compositorClass)
-     {
-         id<URSCompositorShadeAPI> compositor =
-             [compositorClass performSelector:@selector(sharedManager)];
-         if (compositor &&
-             [compositor respondsToSelector:@selector(windowIsAnimating:)])
-         {
-             if ([compositor windowIsAnimating:[self window]])
-                 return;
-         }
-     }
+     id<URSCompositorShadeAPI> compositor = URSCompositor();
+     if ([compositor respondsToSelector:@selector(windowIsAnimating:)] &&
+         [compositor windowIsAnimating:[self window]])
+         return;
 
      NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
     if (_lastContentChange > 0 && (now - _lastContentChange) < 0.1)

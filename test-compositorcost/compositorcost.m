@@ -23,6 +23,7 @@
 extern int CCReady(void);
 extern int CCMoveKeepsStackingOrder(void);
 extern int CCRestackDirtiesStackingOrder(void);
+extern int CCLookupFindsTheCompositor(void);
 extern int CCPaintAsksTheServerNothing(void);
 
 int main(void)
@@ -35,6 +36,7 @@ int main(void)
   }
   PASS(CCMoveKeepsStackingOrder(), "moving a window keeps the cached stacking order");
   PASS(CCRestackDirtiesStackingOrder(), "restacking a window still refreshes it");
+  PASS(CCLookupFindsTheCompositor(), "the xcb layer finds the compositor, and whether it composites");
   PASS(CCPaintAsksTheServerNothing(), "painting damage does not wait for the X server");
   END_SET("compositor cost")
 

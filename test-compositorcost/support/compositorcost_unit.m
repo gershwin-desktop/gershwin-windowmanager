@@ -11,6 +11,7 @@
 // First, as in the WindowManager build: it sets the feature macros the
 // system headers are read with.
 #include "../../WindowManager/URSCompositingManager.m"
+#import "URSCompositorLookup.h"
 #include <setjmp.h>
 #include <signal.h>
 #include <unistd.h>
@@ -72,6 +73,19 @@ int CCRestackDirtiesStackingOrder(void)
         [CCManager noteStackPosition:XCB_NONE forWindow:CCWindow];
         [CCManager noteStackPosition:CCWindow + 1 forWindow:CCWindow];
         return CCManager.stackingOrderDirty;
+    }
+}
+
+int CCLookupFindsTheCompositor(void)
+{
+    @autoreleasepool {
+        BOOL wasActive = CCManager.compositingActive;
+        CCManager.compositingActive = NO;
+        BOOL inactive = URSCompositor() == CCManager && URSActiveCompositor() == nil;
+        CCManager.compositingActive = YES;
+        BOOL active = URSActiveCompositor() == CCManager;
+        CCManager.compositingActive = wasActive;
+        return inactive && active;
     }
 }
 

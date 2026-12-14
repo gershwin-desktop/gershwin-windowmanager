@@ -12,10 +12,11 @@
 #import "URSFocusManager.h"
 #import "URSWindowListFilter.h"
 #import "URSWindowFlowController.h"
+#import "URSCompositorLookup.h"
 
 @protocol URSCompositingManaging <NSObject>
-+ (instancetype)sharedManager;
-- (BOOL)compositingActive;
+- (void)damageScreen;
+- (void)performRepairNow;
 - (void)animateWindowRestore:(xcb_window_t)windowId
                                         fromRect:(XCBRect)startRect
                                             toRect:(XCBRect)endRect;
@@ -1243,14 +1244,8 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
 
 #pragma mark - Compositor
 
-// Looked up by name: the compositor is optional at run time.
 - (id<URSCompositingManaging>)activeCompositor {
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (![compositorClass respondsToSelector:@selector(sharedManager)]) {
-        return nil;
-    }
-    id<URSCompositingManaging> compositor = [compositorClass performSelector:@selector(sharedManager)];
-    return [compositor compositingActive] ? compositor : nil;
+    return URSActiveCompositor();
 }
 
 // Among many windows the one switched to is easy to lose track of.  Off
@@ -1275,22 +1270,11 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     @try {
         // If compositing is active, damage the overlay area and repair.
         // The overlay is a native NSWindow; we damage the full screen to be safe.
-        Class compositorClass = NSClassFromString(@"URSCompositingManager");
-        if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-            id compositor = [compositorClass performSelector:@selector(sharedManager)];
-            if (compositor && [compositor respondsToSelector:@selector(compositingActive)]) {
-                BOOL active = (BOOL)(uintptr_t)[compositor performSelector:@selector(compositingActive)];
-                if (active) {
-                    if ([compositor respondsToSelector:@selector(damageScreen)]) {
-                        [compositor performSelector:@selector(damageScreen)];
-                    }
-                    if ([compositor respondsToSelector:@selector(performRepairNow)]) {
-                        [compositor performSelector:@selector(performRepairNow)];
-                    }
-                    //NSLog(@"[WindowSwitcher] Forced compositor screen redraw after overlay hide");
-                    return;
-                }
-            }
+        id<URSCompositingManaging> compositor = [self activeCompositor];
+        if (compositor) {
+            [compositor damageScreen];
+            [compositor performRepairNow];
+            return;
         }
         
         // Non-compositing fallback: send a synthetic expose event to the root

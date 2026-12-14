@@ -74,6 +74,7 @@ WINDOWMANAGER_OBJC_FILES = \
 		URSImageUpload.m \
 		URSBackgroundRender.m \
 		URSShapePath.m \
+		URSCompositorLookup.m \
 		URSShadowOverrides.m \
 		URSUtilityRestackOrder.m \
 		URSConfigureRequestPolicy.m \

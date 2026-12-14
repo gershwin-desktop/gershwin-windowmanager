@@ -36,6 +36,7 @@
 #import <math.h>
 
 #import <objc/message.h> // for dynamic messaging to compositor helper
+#import "URSCompositorLookup.h"
 
 @protocol URSCompositingManaging <NSObject>
 + (instancetype)sharedManager;
@@ -477,12 +478,7 @@ static XCBConnection *sharedInstance;
     // Notify the compositor per restacked window: a raise only changes
     // pixels inside the raised window's extents, so the compositor can
     // repair just those instead of repainting the whole screen.
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    id<URSCompositingManaging> compositor = nil;
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)])
-    {
-        compositor = [compositorClass performSelector:@selector(sharedManager)];
-    }
+    id<URSCompositingManaging> compositor = URSCompositor();
 
     for (XCBWindow *aWindow in [windowsMap allValues])
     {
@@ -773,11 +769,7 @@ static XCBConnection *sharedInstance;
         ownerFrameOf, [self currentStackingOrderForWindowIds:[frameIds allObjects]]);
     if ([moves count] == 0) return;
 
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    id<URSCompositingManaging> compositor = nil;
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-        compositor = [compositorClass performSelector:@selector(sharedManager)];
-    }
+    id<URSCompositingManaging> compositor = URSCompositor();
     for (NSNumber *frameId in moves) {
         uint32_t values[2] = { [[ownerFrameOf objectForKey:frameId] unsignedIntValue],
                                XCB_STACK_MODE_ABOVE };
@@ -794,12 +786,7 @@ static XCBConnection *sharedInstance;
 {
     if (pid == 0) return;
 
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    id<URSCompositingManaging> compositor = nil;
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)])
-    {
-        compositor = [compositorClass performSelector:@selector(sharedManager)];
-    }
+    id<URSCompositingManaging> compositor = URSCompositor();
 
     // Raised by their clients' levels, the highest last: a floating panel
     // and the alert it runs are both kept above, and in the order the
@@ -1597,13 +1584,8 @@ static XCBConnection *sharedInstance;
         return;
     }
 
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (!compositorClass || ![compositorClass respondsToSelector:@selector(sharedManager)])
-    {
-        return;
-    }
-    id<URSCompositingManaging> compositor = [compositorClass performSelector:@selector(sharedManager)];
-    if (!compositor || ![compositor compositingActive])
+    id<URSCompositingManaging> compositor = URSActiveCompositor();
+    if (!compositor)
     {
         return;
     }
@@ -1828,11 +1810,7 @@ static XCBConnection *sharedInstance;
                         [groupedWindow setNormalState];
 
                         if (groupedFrame) {
-                            Class compositorClass = NSClassFromString(@"URSCompositingManager");
-                            id<URSCompositingManaging> compositor = nil;
-                            if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-                                compositor = [compositorClass performSelector:@selector(sharedManager)];
-                            }
+                            id<URSCompositingManaging> compositor = URSCompositor();
                             if (compositor && [compositor compositingActive]) {
                                 XCBWindow *iconWindow = groupedWindow;
                                 XCBRect iconRect = XCBInvalidRect;
@@ -1879,11 +1857,7 @@ static XCBConnection *sharedInstance;
                     [window setNormalState];
 
                     {
-                        Class compositorClass = NSClassFromString(@"URSCompositingManager");
-                        id<URSCompositingManaging> compositor = nil;
-                        if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-                            compositor = [compositorClass performSelector:@selector(sharedManager)];
-                        }
+                        id<URSCompositingManaging> compositor = URSCompositor();
                         if (compositor && [compositor compositingActive]) {
                             XCBWindow *iconWindow = window;
                             XCBRect iconRect = XCBInvalidRect;
@@ -2128,11 +2102,7 @@ static XCBConnection *sharedInstance;
                         int nameLength = xcb_get_property_value_length(nameReply);
                         if (name && nameLength == 4 && memcmp(name, "Dock", 4) == 0)
                         {
-                            Class compositorClass = NSClassFromString(@"URSCompositingManager");
-                            id<URSCompositingManaging> compositor = nil;
-                            if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-                                compositor = [compositorClass performSelector:@selector(sharedManager)];
-                            }
+                            id<URSCompositingManaging> compositor = URSCompositor();
                             if (compositor) {
                                 [compositor setSkipShadowForWindow:[window window]];
                             }
@@ -2380,14 +2350,7 @@ static XCBConnection *sharedInstance;
     }
     
     // Check if compositor is active for ARGB alpha transparency support
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    BOOL compositorActive = NO;
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-        id manager = [compositorClass sharedManager];
-        if ([manager respondsToSelector:@selector(compositingActive)]) {
-            compositorActive = [manager compositingActive];
-        }
-    }
+    BOOL compositorActive = URSActiveCompositor() != nil;
 
     // Query border color from theme (e.g. Eau's controlStrokeColor), with fallback
     uint32_t borderPixel = 0xC0C0C0;
@@ -2835,12 +2798,8 @@ static XCBConnection *sharedInstance;
         return;
     }
 
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    id<URSCompositingManaging> compositor = nil;
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-        compositor = [compositorClass performSelector:@selector(sharedManager)];
-    }
-    if (!compositor || ![compositor compositingActive]) {
+    id<URSCompositingManaging> compositor = URSActiveCompositor();
+    if (!compositor) {
         // No compositor: nothing to animate; the app's own orderOut closes it.
         return;
     }
@@ -2880,12 +2839,8 @@ static XCBConnection *sharedInstance;
     XCBRect targetRect = [frame closeAnimationTargetRect];
     int32_t animationType = [frame closeAnimationType];
 
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    id<URSCompositingManaging> compositor = nil;
-    if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-        compositor = [compositorClass performSelector:@selector(sharedManager)];
-    }
-    if (!compositor || ![compositor compositingActive]) {
+    id<URSCompositingManaging> compositor = URSActiveCompositor();
+    if (!compositor) {
         return;
     }
 
@@ -3431,11 +3386,7 @@ static XCBConnection *sharedInstance;
             // then actually move/resize the real window when the animation
             // finishes.  Resizing first would capture the picture at the new
             // (restored) size and the animation would scale the wrong content.
-            Class compositorClass = NSClassFromString(@"URSCompositingManager");
-            id<URSCompositingManaging> compositor = nil;
-            if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-                compositor = [compositorClass performSelector:@selector(sharedManager)];
-            }
+            id<URSCompositingManaging> compositor = URSCompositor();
 
             if (compositor && [compositor compositingActive] &&
                 [compositor respondsToSelector:@selector(animateWindowShrink:fromRect:toRect:duration:completion:)]) {
@@ -3491,11 +3442,7 @@ static XCBConnection *sharedInstance;
         // Animate the grow from the current rect to the maximized rect while
         // the window is still at its old position, then actually move/resize
         // the real window when the animation finishes.
-        Class compositorClass = NSClassFromString(@"URSCompositingManager");
-        id<URSCompositingManaging> compositor = nil;
-        if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-            compositor = [compositorClass performSelector:@selector(sharedManager)];
-        }
+        id<URSCompositingManaging> compositor = URSCompositor();
 
         if (compositor && [compositor compositingActive] &&
             [compositor respondsToSelector:@selector(animateWindowTransition:fromRect:toRect:duration:fade:completion:)]) {
@@ -4094,12 +4041,8 @@ static XCBConnection *sharedInstance;
         // The client may set this only after the window is mapped, so re-apply
         // the compositor's redirect state when it changes.  See
         // -updateBypassCompositorForWindow: in URSCompositingManager.
-        Class compositorClass = NSClassFromString(@"URSCompositingManager");
-        if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)])
-        {
-            id<URSCompositingManaging> compositor = [compositorClass performSelector:@selector(sharedManager)];
-            [compositor updateBypassCompositorForWindow:anEvent->window];
-        }
+        id<URSCompositingManaging> compositor = URSCompositor();
+        [compositor updateBypassCompositorForWindow:anEvent->window];
     }
 
     if ([name isEqualToString:@"WM_HINTS"])
@@ -4167,11 +4110,7 @@ static XCBConnection *sharedInstance;
                         int nameLength = xcb_get_property_value_length(nameReply);
                         if (name && nameLength == 4 && memcmp(name, "Dock", 4) == 0)
                         {
-                            Class compositorClass = NSClassFromString(@"URSCompositingManager");
-                            id<URSCompositingManaging> compositor = nil;
-                            if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-                                compositor = [compositorClass performSelector:@selector(sharedManager)];
-                            }
+                            id<URSCompositingManaging> compositor = URSCompositor();
                             if (compositor) {
                                 [compositor setSkipShadowForWindow:[window window]];
                             }
@@ -4248,11 +4187,7 @@ static XCBConnection *sharedInstance;
 
     XCBWindow *restoreTarget = frame ? (XCBWindow *)frame : window;
     if (restoreTarget) {
-        Class compositorClass = NSClassFromString(@"URSCompositingManager");
-        id<URSCompositingManaging> compositor = nil;
-        if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-            compositor = [compositorClass performSelector:@selector(sharedManager)];
-        }
+        id<URSCompositingManaging> compositor = URSCompositor();
         if (compositor && [compositor compositingActive]) {
             XCBWindow *iconWindow = clientWindow ? clientWindow : restoreTarget;
             XCBRect iconRect = XCBInvalidRect;
@@ -4458,11 +4393,7 @@ static XCBConnection *sharedInstance;
 
         XCBWindow *targetWindow = frame ? (XCBWindow *)frame : window;
         if (targetWindow) {
-            Class compositorClass = NSClassFromString(@"URSCompositingManager");
-            id<URSCompositingManaging> compositor = nil;
-            if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-                compositor = [compositorClass performSelector:@selector(sharedManager)];
-            }
+            id<URSCompositingManaging> compositor = URSCompositor();
 
             XCBWindow *iconWindow = clientWindow ? clientWindow : targetWindow;
             XCBRect iconRect = XCBInvalidRect;
@@ -4895,12 +4826,7 @@ static XCBConnection *sharedInstance;
 
 - (id<URSShapePathCompositing>)shapePathCompositor
 {
-    Class compositorClass = NSClassFromString(@"URSCompositingManager");
-    if (![compositorClass respondsToSelector:@selector(sharedManager)]) {
-        return nil;
-    }
-    id<URSShapePathCompositing> manager = [compositorClass performSelector:@selector(sharedManager)];
-    return [manager compositingActive] ? manager : nil;
+    return URSActiveCompositor();
 }
 
 // A window that has no frame (a notification, a popup) gets no outline from
@@ -5785,11 +5711,7 @@ static XCBRect xcbRectFromNS(NSRect r)
 
     // Animate if compositor is active
     {
-        Class compositorClass = NSClassFromString(@"URSCompositingManager");
-        id<URSCompositingManaging> compositor = nil;
-        if (compositorClass && [compositorClass respondsToSelector:@selector(sharedManager)]) {
-            compositor = [compositorClass performSelector:@selector(sharedManager)];
-        }
+        id<URSCompositingManaging> compositor = URSCompositor();
         if (compositor && [compositor compositingActive] &&
             [compositor respondsToSelector:@selector(animateWindowTransition:fromRect:toRect:duration:fade:)]) {
             XCBRect startRect = [frame windowRect];
