@@ -40,6 +40,12 @@
 
 // Focusability queries
 - (BOOL)isWindowFocusable:(XCBWindow *)window allowDesktop:(BOOL)allowDesktop;
+// A mouse click was seen, so a desktop taking the focus is the user's doing.
+- (void)noteUserInput;
+// The window that must get the focus back when the desktop window (focused
+// id) took it as its startup activation, else nil.  The grab is counted as
+// used up, so only the first one is undone.
+- (XCBWindow *)windowToRestoreAfterDesktopGrab:(xcb_window_t)focusedId;
 - (xcb_window_t)anyFocusableWindowExcluding:(xcb_window_t)excludedId;
 - (xcb_window_t)desktopWindowCandidateExcluding:(xcb_window_t)excludedId;
 - (xcb_window_t)focusableWindowWithPid:(uint32_t)pid excluding:(xcb_window_t)excludedId;

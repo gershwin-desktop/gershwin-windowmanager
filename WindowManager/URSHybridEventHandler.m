@@ -1207,6 +1207,13 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
         case XCB_FOCUS_IN: {
             xcb_focus_in_event_t *focusInEvent = (xcb_focus_in_event_t *)event;
             [connection handleFocusIn:focusInEvent];
+            if (focusInEvent->mode == XCB_NOTIFY_MODE_NORMAL) {
+                XCBWindow *restore = [self.focusManager windowToRestoreAfterDesktopGrab:focusInEvent->event];
+                if (restore) {
+                    [restore focus];
+                    break;
+                }
+            }
             // Focus events caused by a keyboard grab starting or ending say
             // nothing about which window has focus.  Alt-Tab releases its
             // grab while the old window is still focused, and the Ungrab
@@ -1252,6 +1259,7 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
         }
         case XCB_BUTTON_PRESS: {
             xcb_button_press_event_t *pressEvent = (xcb_button_press_event_t *)event;
+            [self.focusManager noteUserInput];
             if ([self.overviewController handleButtonPress:pressEvent] ||
                 [self.showDesktopController handleButtonPress:pressEvent]) {
                 break;

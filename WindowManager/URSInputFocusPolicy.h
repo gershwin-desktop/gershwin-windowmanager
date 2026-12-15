@@ -32,4 +32,18 @@ URSFallbackFocusTarget(xcb_window_t desktopWindow)
   return desktopWindow != XCB_NONE ? desktopWindow : XCB_INPUT_FOCUS_POINTER_ROOT;
 }
 
+/* A desktop that starts in the background (Workspace at login) makes its
+ * window the key window and so takes the input focus from the application
+ * the user is looking at, which then gets no key until it is clicked.  That
+ * first grab is not the user's: no click has been seen yet.  Every later
+ * one (a click on the desktop, the Dock activating Workspace, the last
+ * window closing) stays honored. */
+static inline BOOL
+URSDesktopGrabIsStartupActivation(BOOL desktopHadFocusBefore,
+                                  BOOL inputSeen,
+                                  BOOL otherWindowHasFocus)
+{
+  return !desktopHadFocusBefore && !inputSeen && otherWindowHasFocus;
+}
+
 #endif

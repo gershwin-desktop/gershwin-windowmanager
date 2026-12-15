@@ -33,6 +33,15 @@ int main(void)
   PASS(URSFallbackFocusTarget(0x400026) == 0x400026,
        "With no window left the desktop window takes the keys");
 
+  PASS(URSDesktopGrabIsStartupActivation(NO, NO, YES),
+       "The desktop's first grab with a window focused and no click yet is its startup activation");
+  PASS(!URSDesktopGrabIsStartupActivation(NO, YES, YES),
+       "After a click the desktop may take the focus");
+  PASS(!URSDesktopGrabIsStartupActivation(YES, NO, YES),
+       "Only the first grab is ignored, a later one is the user's");
+  PASS(!URSDesktopGrabIsStartupActivation(NO, NO, NO),
+       "With no window to give the focus back to the desktop keeps it");
+
   [arp release];
   return 0;
 }

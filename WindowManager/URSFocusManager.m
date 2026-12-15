@@ -17,6 +17,8 @@
 
 @interface URSFocusManager ()
 @property (strong, nonatomic) NSMutableSet *recentlyAutoFocusedWindowIds;
+@property (strong, nonatomic) NSMutableSet *desktopWindowIdsThatHadFocus;
+@property (assign, nonatomic) BOOL userInputSeen;
 @end
 
 @implementation URSFocusManager
@@ -198,7 +200,16 @@
       {
         XCBWindow *focused = [self windowForClientWindowId:self.lastFocusedWindowId];
         BOOL sameApp = NO;
-        if (focused && [focused respondsToSelector: @selector(window)])
+        /* The desktop holds the focus only as the place where keys go when
+         * no window can take them (URSFallbackFocusTarget), so an
+         * application window mapping while it has it is not stealing: at
+         * login the first window (Setup Assistant) came up with the focus
+         * still on the desktop and took no key until clicked. */
+        if (focused && [self isDesktopWindow:focused])
+          {
+            sameApp = YES;
+          }
+        else if (focused && [focused respondsToSelector: @selector(window)])
           {
             EWMHService *ewmh = [EWMHService sharedInstanceWithConnection:self.connection];
             uint32_t newPid = [ewmh netWMPidForWindow:clientWindow];
@@ -232,6 +243,40 @@
 }
 
 #pragma mark - Focusability Queries
+
+- (void)noteUserInput
+{
+    self.userInputSeen = YES;
+}
+
+- (XCBWindow *)windowToRestoreAfterDesktopGrab:(xcb_window_t)focusedId
+{
+    XCBWindow *desktop = [self windowForClientWindowId:focusedId];
+    if (!desktop || ![self isDesktopWindow:desktop]) {
+        return nil;
+    }
+    if (!self.desktopWindowIdsThatHadFocus) {
+        self.desktopWindowIdsThatHadFocus = [NSMutableSet set];
+    }
+    NSNumber *key = @(focusedId);
+    BOOL hadFocus = [self.desktopWindowIdsThatHadFocus containsObject:key];
+    [self.desktopWindowIdsThatHadFocus addObject:key];
+
+    XCBWindow *previous = self.lastFocusedWindowId != XCB_NONE
+        ? [self windowForClientWindowId:self.lastFocusedWindowId] : nil;
+    BOOL previousUsable = previous && ![self isDesktopWindow:previous]
+        && [self isWindowFocusable:previous allowDesktop:NO];
+    if (!URSDesktopGrabIsStartupActivation(hadFocus, self.userInputSeen, previousUsable)) {
+        return nil;
+    }
+    return previous;
+}
+
+- (BOOL)isDesktopWindow:(XCBWindow *)window
+{
+    EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self.connection];
+    return [[window windowType] isEqualToString:[ewmhService EWMHWMWindowTypeDesktop]];
+}
 
 - (BOOL)isWindowFocusable:(XCBWindow *)window allowDesktop:(BOOL)allowDesktop
 {
