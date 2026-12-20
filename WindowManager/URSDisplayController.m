@@ -8,6 +8,7 @@
 #import "URSMonitorGeometry.h"
 #import "URSWorkareaManager.h"
 #import "URSTitlebarController.h"
+#import "URSConnectorWatcher.h"
 #import "XCBConnection.h"
 #import "XCBScreen.h"
 #import "XCBFrame.h"
@@ -42,6 +43,7 @@ static NSString * const URSDisplayConfigToolDefault = @"/System/Library/Tools/di
     NSArray *_monitorNames;
     NSArray *_monitorRects;
     NSNumber *_pointerMonitorBefore;
+    URSConnectorWatcher *_connectorWatcher;
 }
 
 - (instancetype)initWithConnection:(XCBConnection *)connection
@@ -56,7 +58,33 @@ static NSString * const URSDisplayConfigToolDefault = @"/System/Library/Tools/di
     _connectedOutputs = [self queryConnectedOutputs];
     // Login (or a restart of the window manager): apply once.
     _monitorsChanged = YES;
+    __weak URSDisplayController *weakSelf = self;
+    _connectorWatcher = [[URSConnectorWatcher alloc] initWithHandler:^{
+        [weakSelf probeOutputs];
+    }];
     return self;
+}
+
+- (void)dealloc
+{
+    [_connectorWatcher invalidate];
+}
+
+// GetScreenResources (unlike its _current variant) makes the server probe
+// every output; for an output whose monitor came or went it then sends the
+// output change events that bring the saved layout in.  The reply itself
+// is not needed.
+- (void)probeOutputs
+{
+    xcb_connection_t *conn = [_connection connection];
+    XCBScreen *screen = [[_connection screens] firstObject];
+    if (!conn || !screen) {
+        return;
+    }
+    xcb_randr_get_screen_resources_cookie_t cookie =
+        xcb_randr_get_screen_resources(conn, [screen screen]->root);
+    xcb_discard_reply(conn, cookie.sequence);
+    [_connection flush];
 }
 
 - (NSMutableSet *)queryConnectedOutputs
