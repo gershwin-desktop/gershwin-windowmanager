@@ -6,6 +6,45 @@
 
 #import "URSSnapZone.h"
 
+NSString * const URSWindowSnapEnabledKey = @"URSWindowSnapEnabled";
+
+NSString * const URSWindowSnapChangedNotification =
+    @"io.github.gershwin-desktop.WindowManager.SnapChanged";
+
+static BOOL snapEnabled = YES;
+
+@interface URSSnapSettingsObserver : NSObject
+@end
+
+@implementation URSSnapSettingsObserver
+- (void)snapChanged:(NSNotification *)note {
+    id value = [[note userInfo] objectForKey:URSWindowSnapEnabledKey];
+    if (value != nil) {
+        snapEnabled = [value boolValue];
+    }
+}
+@end
+
+BOOL URSWindowSnapEnabled(void) {
+    return snapEnabled;
+}
+
+void URSWindowSnapObserveChanges(void) {
+    static URSSnapSettingsObserver *observer = nil;
+    if (observer != nil) {
+        return;
+    }
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    id stored = [defaults objectForKey:URSWindowSnapEnabledKey];
+    snapEnabled = stored == nil || [stored boolValue];
+    observer = [[URSSnapSettingsObserver alloc] init];
+    [[NSDistributedNotificationCenter defaultCenter]
+        addObserver:observer
+           selector:@selector(snapChanged:)
+               name:URSWindowSnapChangedNotification
+             object:nil];
+}
+
 SnapZone URSSnapZoneForPointer(int32_t x, int32_t y,
                                int32_t areaX, int32_t areaY,
                                uint32_t areaWidth, uint32_t areaHeight,

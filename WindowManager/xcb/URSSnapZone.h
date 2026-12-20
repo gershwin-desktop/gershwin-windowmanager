@@ -24,6 +24,20 @@ typedef NS_ENUM(NSInteger, SnapZone) {
     SnapZoneBottomRight  // Snap to bottom-right quarter
 };
 
+// Whether dragging a window to a screen edge or corner snaps it (the
+// URSWindowSnapEnabled default, YES unless switched off in the Windows pane).
+// The titlebar menu's snap entries are explicit choices and stay available.
+extern NSString * const URSWindowSnapEnabledKey;
+BOOL URSWindowSnapEnabled(void);
+
+// The Windows pane posts this (distributed) when its checkbox is clicked,
+// with the new value under URSWindowSnapEnabledKey, so a change applies
+// at once, even to a drag in progress; the window manager need not poll
+// its defaults file.
+extern NSString * const URSWindowSnapChangedNotification;
+// Starts listening for it; call once at startup.
+void URSWindowSnapObserveChanges(void);
+
 // The zone a window dragged by its titlebar snaps into when the pointer is
 // released at (x, y), given the workarea.  Every snap resizes the window,
 // so a window whose size is fixed has no zone at all: no preview may offer

@@ -3213,7 +3213,7 @@ static XCBConnection *sharedInstance;
         [frame configureClient];
 
         // Edge and corner snap detection - check if mouse is near screen edges/corners
-        if (self.workareaValid) {
+        if (self.workareaValid && URSWindowSnapEnabled()) {
             SnapZone detectedZone =
                 URSSnapZoneForPointer(mouseX, mouseY,
                                       _cachedWorkareaX, _cachedWorkareaY,

@@ -13,6 +13,7 @@
 #import "URSDrawerController.h"
 #import "URSPopoverController.h"
 #import "URSDisplayController.h"
+#import "URSSnapZone.h"
 #import <unistd.h>
 #import <fcntl.h>
 #import <errno.h>
@@ -271,6 +272,7 @@ static CGFloat WMLastScaleFactor = 1.0;
     // own monitor.
     connection.monitorAreas = self.workareaManager;
     self.titlebarController.focusManager = self.focusManager;
+    URSWindowSnapObserveChanges();
     self.snappingMenuController = [[URSSnappingMenuController alloc] initWithConnection:connection];
     self.overviewController = [[URSOverviewController alloc] initWithConnection:connection
                                                                     focusManager:self.focusManager

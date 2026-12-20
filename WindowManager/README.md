@@ -118,6 +118,13 @@ starts.
   Windows are shown at most at their own size at rest and always leave some
   room above the bottom edge. Off unless set, since `flow` is the default:
   `defaults write WindowManager URSWindowSwitcherStyle deck`.
+- `URSWindowSnapEnabled` (default `YES`): dragging a window by its titlebar
+  to a screen edge or corner snaps it to half or quarter of the screen,
+  or maximizes it at the top edge. Off: the window just moves. The snap
+  entries of the titlebar's context menu stay. Takes effect at once when
+  set in the Windows pane (it tells the window manager), and when the
+  window manager starts if set otherwise. Set in the Windows preference pane, or with
+  `defaults write WindowManager URSWindowSnapEnabled NO`.
 - `URSWindowFlipEnabled` (default `YES`): "Flip Window" in the titlebar's
   context menu turns the window over, in perspective, to its plain back;
   choosing it again turns it back. Only the picture turns: the window
