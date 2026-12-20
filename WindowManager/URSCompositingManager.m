@@ -107,6 +107,11 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 @property (assign, nonatomic) BOOL backgroundTransparentChecked;
 @property (assign, nonatomic) BOOL backgroundTransparent;
 @property (assign, nonatomic) int transparentProbeAttempts;
+// Client draws repaired so far, and how many there were at the last probe: a
+// "transparent" verdict taken before the client drew is checked again once it
+// has drawn.
+@property (assign, nonatomic) unsigned long repairCount;
+@property (assign, nonatomic) unsigned long repairCountAtProbe;
 // OPTIMIZATION: Lazy picture creation - defer until first paint
 @property (assign, nonatomic) BOOL pictureValid;
 @property (assign, nonatomic) BOOL needsPictureCreation;
@@ -3114,6 +3119,7 @@ static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b)
     // seeing that, and an empty delta must not be mistaken for "the client
     // has never painted".
     cw.damaged = YES;
+    cw.repairCount++;
 
     // No flush here on purpose.  repairWindow: runs once per DamageNotify,
     // and on a busy client (a scrolling terminal) that is many times a
@@ -5817,10 +5823,21 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
     // transparent background - the shadow rectangle would outline empty
     // space around the irregular content (like a GL effect overlay).
     if (!cw.overrideRedirect && cw.depth == 32) {
+        // A "transparent" verdict is checked again after the client's next
+        // draws: the first damage of a fresh ARGB window can come before it
+        // has drawn anything, all its pixels still clear.  On a slow machine
+        // (a Pi 4) the menu bar was probed in that state and kept no shadow
+        // for good.  detectTransparentBackground: caps the attempts.
+        if (cw.backgroundTransparentChecked && cw.backgroundTransparent &&
+            cw.repairCount != cw.repairCountAtProbe &&
+            cw.transparentProbeAttempts <= 5) {
+            cw.backgroundTransparentChecked = NO;
+        }
         if (cw.backgroundTransparentChecked) {
             if (cw.backgroundTransparent)
                 return;
         } else {
+            cw.repairCountAtProbe = cw.repairCount;
             int probe = [self detectTransparentBackground:cw];
             if (probe < 0) {
                 // Undetermined (not painted yet): defer.  The shadow is
