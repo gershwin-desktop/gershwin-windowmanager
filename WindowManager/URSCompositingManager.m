@@ -309,7 +309,7 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 @property (assign, nonatomic) xcb_render_pictformat_t argbFormat;
 @property (assign, nonatomic) xcb_atom_t bypassCompositorAtom;
 
-// Desktop background (loaded from org.gnustep.Workspace.plist desktopinfo)
+// Desktop background (loaded from Workspace's desktopinfo default)
 @property (assign, nonatomic) xcb_pixmap_t desktopBgPixmap;
 @property (assign, nonatomic) xcb_render_picture_t desktopBgPicture;
 @property (assign, nonatomic) BOOL desktopBgLoaded;
@@ -977,7 +977,7 @@ static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b)
 
 #pragma mark - Activation
 
-// Load the desktop background image/color from ~/Library/Preferences/org.gnustep.Workspace.plist
+// Load the desktop background image/color from Workspace's desktopinfo default
 - (void)loadDesktopBackground
 {
     xcb_connection_t *conn = [self.connection connection];
@@ -1002,9 +1002,18 @@ static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b)
        before the image is decoded, so the two peaks do not add up in a heap
        that keeps its high-water mark. */
     @autoreleasepool {
-        NSString *prefsPath = [@"~/Library/Preferences/org.gnustep.Workspace.plist" stringByExpandingTildeInPath];
-        NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:prefsPath];
-        NSDictionary *dskinfo = [prefs objectForKey:@"desktopinfo"];
+        // What the user chose lives in Workspace's own domain.  A private
+        // defaults object reads it and lets go of it when the pool drains;
+        // the shared one would keep it for the life of the window manager.
+        NSUserDefaults *workspace = [[NSUserDefaults alloc] init];
+        NSDictionary *dskinfo = [[workspace persistentDomainForName:@"org.gnustep.Workspace"]
+                                    objectForKey:@"desktopinfo"];
+        if (!dskinfo) {
+            // A fresh user has no such file: the default picture is only in
+            // the system GlobalDefaults, which the defaults system merges
+            // into every process's search list.
+            dskinfo = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"desktopinfo"];
+        }
 
         if (!dskinfo) {
             NSLog(@"[Compositor] Desktop background: no desktopinfo in preferences, using default color");
@@ -5055,7 +5064,7 @@ static const double URSProjectiveEdgeMargin = 0.25;
     }
 
     // Fill rootBuffer with the desktop background (image or solid colour)
-    // from ~/Library/Preferences/org.gnustep.Workspace.plist desktopinfo.
+    // from Workspace's desktopinfo default.
     // This ensures areas not covered by any window show the user's chosen
     // wallpaper instead of undefined/black pixels.
     if (self.desktopBgPicture != XCB_NONE) {
