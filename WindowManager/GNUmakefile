@@ -74,6 +74,7 @@ $(APP_NAME)_OBJC_FILES = \
 		URSShadowSize.m \
 		URSSourceDirectory.m \
 		URSPreviousWindowManager.m \
+		URSFrameOffsets.m \
 		URSCommandLine.m \
 		URSWindowFlowController.m \
 		URSSnapPreviewOverlay.m \

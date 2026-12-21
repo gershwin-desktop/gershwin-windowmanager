@@ -15,6 +15,7 @@
 #import "XCBTypes.h"
 #import "URSThemeIntegration.h"
 #import "URSActiveApplicationPolicy.h"
+#import "URSFrameOffsets.h"
 #import <unistd.h>
 
 @protocol URSCompositingManaging <NSObject>
@@ -1890,19 +1891,10 @@ static BOOL atomInList(xcb_atom_t atom, const xcb_atom_t *list, uint32_t count)
         }
     }
 
-    CGFloat sf = [settings scaleFactor];
-    uint16_t cb = compositorActive ? 0 : (uint16_t)sf;
-
     /* 15 window styles x 4 offsets (l, r, t, b), 16-bit each, matching what
      * the GNUstep backend reads (XA_CARDINAL, format 16, 60 items). */
-    uint16_t offsets[60];
-    for (int i = 0; i < 15; i++)
-    {
-        offsets[i*4 + 0] = cb;           /* left */
-        offsets[i*4 + 1] = cb;           /* right */
-        offsets[i*4 + 2] = titleHeight;  /* top (titlebar) */
-        offsets[i*4 + 3] = cb;           /* bottom */
-    }
+    uint16_t offsets[URSFrameOffsetStyles * 4];
+    URSFrameOffsetsFill(offsets, titleHeight, [settings scaleFactor], compositorActive);
 
     [self changePropertiesForWindow:aRootWindow
                            withMode:XCB_PROP_MODE_REPLACE
