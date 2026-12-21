@@ -109,24 +109,22 @@ static CGFloat WMLastScaleFactor = 1.0;
   [self applyScaleFactor:factor];
 }
 
-- (void)reassertRootWindowProperties
+/* Offsets before the check: the backend reads the offsets as soon as it sees
+ * the check property. */
+- (void)publishRootWindowProperties
 {
   XCBWindow *rootWin = [[[self.connection screens] objectAtIndex:0] rootWindow];
   EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:[self connection]];
-  [ewmhService putPropertiesForRootWindow:rootWin andWmWindow:[self selectionManagerWindow]];
-  /* Keep _GNUSTEP_FRAME_OFFSETS in sync too: it is published before the
-   * compositor activates (when clientBorder is still the scale factor), so
-   * without re-publishing it here the GNUstep backend would keep applying
-   * the 1px border offsets while the WM frames clients flush, drifting
-   * every window by a pixel per open/close cycle. */
   [ewmhService updateGNUStepFrameOffsetsForRootWindow:rootWin];
+  [ewmhService putPropertiesForRootWindow:rootWin andWmWindow:[self selectionManagerWindow]];
+  [[self connection] flush];
 }
 
 - (void)startPropertyReassertion
 {
   [NSTimer scheduledTimerWithTimeInterval: 5.0
                                    target: self
-                                 selector: @selector(reassertRootWindowProperties)
+                                 selector: @selector(publishRootWindowProperties)
                                  userInfo: nil
                                   repeats: YES];
 }
@@ -337,12 +335,6 @@ static CGFloat WMLastScaleFactor = 1.0;
         return;
     }
 
-    // Periodically re-publish root _NET_SUPPORTING_WM_CHECK and _GNUSTEP_FRAME_OFFSETS
-    // so they persist even if clobbered by other components (e.g. Menu's Global Menu
-    // window overwriting root's check property).  This prevents GNUstep's single-shot
-    // _checkWindowManager from failing at startup due to a stale/overwritten property.
-    [self startPropertyReassertion];
-
     // Wire selectionManagerWindow into the focus manager now that it exists
     self.focusManager.selectionManagerWindow = self.selectionManagerWindow;
 
@@ -364,6 +356,21 @@ static CGFloat WMLastScaleFactor = 1.0;
             return [weakSelf attachedWindowsOfWindow:frame];
         };
     }
+
+    /* Only now is it known whether clients are framed flush (compositor
+     * active) or with a 1 px border.  The GNUstep backend reads
+     * _GNUSTEP_FRAME_OFFSETS once, when it first sees
+     * _NET_SUPPORTING_WM_CHECK, and ignores later changes, so an application
+     * started before this point would keep provisional offsets and place its
+     * windows 1-2 px off.  Publish the offsets first, then the check, and
+     * only after the compositing decision (activated, failed or not
+     * requested). */
+    [self publishRootWindowProperties];
+
+    // Periodically re-publish root _NET_SUPPORTING_WM_CHECK and _GNUSTEP_FRAME_OFFSETS
+    // so they persist even if clobbered by other components (e.g. Menu's Global Menu
+    // window overwriting root's check property).
+    [self startPropertyReassertion];
 
     /* Follow the theme the user picks while the session runs.  GSTheme posts
      * this in every process that adopts the new theme, this one included. */
@@ -465,18 +472,6 @@ static CGFloat WMLastScaleFactor = 1.0;
         //NSLog(@"[WindowManager] ✓ Compositing successfully activated!");
         //NSLog(@"[WindowManager] ✓ Windows will use XRender for transparency effects");
         //NSLog(@"[WindowManager] ================================================");
-
-        /* The root _GNUSTEP_FRAME_OFFSETS were published with the
-         * non-compositing clientBorder (1px) when the WM registered, before
-         * the compositor was active.  Now that clients are framed flush
-         * (clientBorder 0), re-publish so the GNUstep backend does not keep
-         * applying 1px side/bottom offsets that drift window geometry by a
-         * pixel per open/close cycle. */
-        {
-          XCBWindow *rootWin = [[[self.connection screens] objectAtIndex:0] rootWindow];
-          EWMHService *ewmh = [EWMHService sharedInstanceWithConnection:[self connection]];
-          [ewmh updateGNUStepFrameOffsetsForRootWindow:rootWin];
-        }
         
     } @catch (NSException *exception) {
         NSLog(@"[WindowManager] ❌ EXCEPTION initializing compositing: %@", exception.reason);
@@ -525,12 +520,10 @@ static CGFloat WMLastScaleFactor = 1.0;
 
     EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:connection];
     [ewmhService updateNetWmState:selectionManagerWindow];
-    [ewmhService putPropertiesForRootWindow:[screen rootWindow] andWmWindow:selectionManagerWindow];
 
-    /* Tell the GNUstep backend the real frame offsets (titlebar height etc.)
-     * so it positions window content flush below the decoration. */
-    [ewmhService updateGNUStepFrameOffsetsForRootWindow:[screen rootWindow]];
-    
+    /* _NET_SUPPORTING_WM_CHECK and _GNUSTEP_FRAME_OFFSETS are published by
+     * publishRootWindowProperties once the compositing decision is final. */
+
     // Set initial workarea to full screen (no struts yet)
     [ewmhService updateWorkareaForRootWindow:[screen rootWindow]
                                            x:0
