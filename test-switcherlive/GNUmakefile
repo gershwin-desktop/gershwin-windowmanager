@@ -6,7 +6,7 @@ include $(GNUSTEP_MAKEFILES)/common.make
 
 GNUSTEP_OBJ_DIR=./obj
 
-TEST_TOOL_NAME =  refusedclose closedialog overviewwhileswitching keymapchange listchanges
+TEST_TOOL_NAME =  refusedclose closedialog overviewwhileswitching keymapchange listchanges ownwindows
 
 ADDITIONAL_CPPFLAGS += -I$(GNUSTEP_MAKEFILES)/TestFramework
 
@@ -26,6 +26,7 @@ closedialog_OBJC_FILES=closedialog.m
 overviewwhileswitching_OBJC_FILES=overviewwhileswitching.m
 keymapchange_OBJC_FILES=keymapchange.m
 listchanges_OBJC_FILES=listchanges.m
+ownwindows_OBJC_FILES=ownwindows.m
 
 -include GNUmakefile.preamble
 -include make-check.mak

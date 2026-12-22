@@ -31,6 +31,9 @@
 #import <GNUstepGUI/GSTheme.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
+#import <AppKit/NSApplication.h>
+#import <AppKit/NSWindow.h>
+#import <GNUstepGUI/GSDisplayServer.h>
 #import <unistd.h>
 #import <poll.h>
 #import <math.h>
@@ -265,6 +268,23 @@ static XCBConnection *sharedInstance;
     windowsMap = aWindowsMap;
 }
 
+static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
+{
+    GSDisplayServer *server = GSCurrentServer();
+    if (server == nil || NSApp == nil)
+    {
+        return NO;
+    }
+    for (NSWindow *window in [NSApp windows])
+    {
+        if ((xcb_window_t)(uintptr_t)[server windowDevice:[window windowNumber]] == win)
+        {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (void)registerWindow:(XCBWindow *)aWindow
 {
     if (!isAWindowManager)
@@ -298,6 +318,14 @@ static XCBConnection *sharedInstance;
     // which then showed up in _NET_CLIENT_LIST with client properties.
     const xcb_setup_t *setup = xcb_get_setup(connection);
     if ((win & ~setup->resource_id_mask) == setup->resource_id_base)
+    {
+        win = 0;
+    }
+    // So are the windows it shows through AppKit (the Alt-Tab panel, the
+    // overview's title and find field): they come from the GUI backend's
+    // own connection, so the check above misses them, and the Dock and
+    // pagers then listed them as applications' windows.
+    else if (URSIsOwnAppKitWindow(win))
     {
         win = 0;
     }
