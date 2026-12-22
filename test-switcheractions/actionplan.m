@@ -105,6 +105,29 @@ int main(void)
   PASS(plan(URSKeyRoleCloseWindow, 5, noneMinimized(2), @[ @"A", @"B" ], NO) == nil,
        "a choice outside the list makes no plan");
 
+  /* Releasing Alt after Q on a window that asks whether to save: frames
+   * 10, 11, 12 hold clients 100, 110, 120; frame 13 holds a dialog
+   * transient for client 100, frame 14 one for client 110. */
+  NSDictionary *owners = @{ @13: @100, @14: @110 };
+  NSArray *stack = @[ @14, @13, @12, @11, @10 ];
+  PASS_EQUAL([URSSwitcherActionPlan dialogFrameAfterCloseOfClients: [NSSet setWithObject: @100]
+                                                  transientOwners: owners
+                                                 stackingTopFirst: stack],
+             @13, "the dialog of the window asked to close is focused on release");
+  NSSet *both = [NSSet setWithObjects: @100, @110, nil];
+  PASS_EQUAL([URSSwitcherActionPlan dialogFrameAfterCloseOfClients: both
+                                                  transientOwners: owners
+                                                 stackingTopFirst: stack],
+             @14, "of several such dialogs the top one");
+  PASS([URSSwitcherActionPlan dialogFrameAfterCloseOfClients: [NSSet setWithObject: @120]
+                                              transientOwners: owners
+                                             stackingTopFirst: stack] == nil,
+       "a window that closed without asking leaves the choice as it is");
+  PASS([URSSwitcherActionPlan dialogFrameAfterCloseOfClients: [NSSet set]
+                                              transientOwners: owners
+                                             stackingTopFirst: stack] == nil,
+       "without a close asked, a dialog of another window changes nothing");
+
   [arp release];
   return 0;
 }

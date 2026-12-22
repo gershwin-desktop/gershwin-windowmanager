@@ -39,6 +39,9 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
 @interface URSWindowSwitcher ()
 @property (strong, nonatomic) NSTimer *showOverlayTimer;  // 250ms delay before showing switcher overlay
 @property (assign, nonatomic) BOOL overlayVisible;        // Whether the overlay is currently shown
+// Client ids of the windows asked to close from this switch; a dialog one
+// of them opens takes the focus on release.
+@property (strong, nonatomic) NSMutableSet *askedToCloseClients;
 @end
 
 #pragma mark - URSWindowEntry Implementation
@@ -989,6 +992,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     // Internal index starts at 0 (currently focused window or first minimized window)
     self.currentIndex = 0;
     self.isSwitching = YES;
+    self.askedToCloseClients = [NSMutableSet set];
     self.overlayVisible = NO;
     
     // Defer overlay appearance: only show the switcher window if Alt is held
@@ -1186,7 +1190,9 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
             // The frame is not marked as going: the application may still
             // ask the user and keep the window, which must then stay a
             // window to switch to.  Its destruction marks it.
-            if (!(client && [client canClose] && [client close])) {
+            if (client && [client canClose] && [client close]) {
+                [self.askedToCloseClients addObject:@([client window])];
+            } else {
                 refused = YES;
             }
         }];
@@ -1238,8 +1244,10 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     // drawTitleBarComponents, drawAllTitleBarsExcept) throws an exception,
     // self.isSwitching stays YES forever and the switcher is stuck.
     @try {
-        // NOW perform the actual window switching when Alt is released
-        if (self.currentIndex >= 0 && self.currentIndex < [self.windowEntries count]) {
+        XCBFrame *dialog = [self dialogOfWindowsAskedToClose];
+        if (dialog) {
+            [self.focusManager activateFrame:dialog];
+        } else if (self.currentIndex >= 0 && self.currentIndex < [self.windowEntries count]) {
             URSWindowEntry *entry = [self.windowEntries objectAtIndex:self.currentIndex];
             //NSLog(@"[WindowSwitcher] Switching to: %@", entry.title);
             
@@ -1298,6 +1306,56 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     self.currentIndex = -1;
     
     //NSLog(@"[WindowSwitcher] ========== WINDOW SWITCH COMPLETED ==========");
+}
+
+// The topmost managed window transient for a window asked to close from
+// this switch, nil for none.
+- (XCBFrame *)dialogOfWindowsAskedToClose {
+    if ([self.askedToCloseClients count] == 0) {
+        return nil;
+    }
+    xcb_connection_t *conn = [self.connection connection];
+    NSMutableDictionary *owners = [NSMutableDictionary dictionary];
+    NSMutableDictionary *frames = [NSMutableDictionary dictionary];
+    NSDictionary *windowsMap = [self.connection windowsMap];
+    for (NSString *key in windowsMap) {
+        XCBFrame *frame = [windowsMap objectForKey:key];
+        if (![frame isKindOfClass:[XCBFrame class]] || frame.needDestroy) {
+            continue;
+        }
+        XCBWindow *client = [frame childWindowForKey:ClientWindow];
+        if (!client) {
+            continue;
+        }
+        xcb_get_property_reply_t *reply = xcb_get_property_reply(conn,
+            xcb_get_property(conn, 0, [client window], XCB_ATOM_WM_TRANSIENT_FOR,
+                             XCB_ATOM_WINDOW, 0, 1), NULL);
+        if (reply && xcb_get_property_value_length(reply) >= (int)sizeof(xcb_window_t)) {
+            owners[@([frame window])] = @(*(xcb_window_t *)xcb_get_property_value(reply));
+            frames[@([frame window])] = frame;
+        }
+        free(reply);
+    }
+    if ([owners count] == 0) {
+        return nil;
+    }
+    NSMutableArray *stacking = [NSMutableArray array];
+    XCBWindow *root = [self.connection rootWindowForScreenNumber:0];
+    xcb_query_tree_reply_t *tree = xcb_query_tree_reply(conn, xcb_query_tree(conn, [root window]), NULL);
+    if (tree) {
+        xcb_window_t *children = xcb_query_tree_children(tree);
+        for (int i = xcb_query_tree_children_length(tree) - 1; i >= 0; i--) {
+            [stacking addObject:@(children[i])];
+        }
+        free(tree);
+    }
+    NSNumber *dialog = [URSSwitcherActionPlan dialogFrameAfterCloseOfClients:self.askedToCloseClients
+                                                             transientOwners:owners
+                                                            stackingTopFirst:stacking];
+    if (!dialog || [self isWindowMinimized:frames[dialog]]) {
+        return nil;
+    }
+    return frames[dialog];
 }
 
 - (void)cancelSwitching {

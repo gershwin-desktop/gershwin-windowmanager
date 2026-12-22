@@ -32,4 +32,14 @@
                  applications:(NSArray *)applications
                skipsMinimized:(BOOL)skipsMinimized;
 
+// Where the focus goes when Alt is released after windows were asked to
+// close (askedClients, client ids): an application that asks whether to
+// save opens a dialog transient for the window, and the question must not
+// be buried under the window the choice moved on to.  transientOwners maps
+// frame ids to the client their window is transient for; stacking lists
+// frame ids top first.  nil leaves the focus to the choice.
++ (NSNumber *)dialogFrameAfterCloseOfClients:(NSSet *)askedClients
+                             transientOwners:(NSDictionary *)transientOwners
+                            stackingTopFirst:(NSArray *)stacking;
+
 @end

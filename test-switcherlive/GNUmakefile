@@ -6,7 +6,7 @@ include $(GNUSTEP_MAKEFILES)/common.make
 
 GNUSTEP_OBJ_DIR=./obj
 
-TEST_TOOL_NAME =  refusedclose
+TEST_TOOL_NAME =  refusedclose closedialog
 
 ADDITIONAL_CPPFLAGS += -I$(GNUSTEP_MAKEFILES)/TestFramework
 
@@ -22,6 +22,7 @@ ADDITIONAL_OBJCCFLAGS += -Wno-deprecated
 
 
 refusedclose_OBJC_FILES=refusedclose.m
+closedialog_OBJC_FILES=closedialog.m
 
 -include GNUmakefile.preamble
 -include make-check.mak

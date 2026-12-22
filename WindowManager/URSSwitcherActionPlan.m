@@ -111,4 +111,16 @@ static NSUInteger URSFirstChoice(NSArray *candidates, NSIndexSet *excluded,
     return plan;
 }
 
++ (NSNumber *)dialogFrameAfterCloseOfClients:(NSSet *)askedClients
+                             transientOwners:(NSDictionary *)transientOwners
+                            stackingTopFirst:(NSArray *)stacking {
+    for (NSNumber *frame in stacking) {
+        NSNumber *owner = transientOwners[frame];
+        if (owner && [askedClients containsObject:owner]) {
+            return frame;
+        }
+    }
+    return nil;
+}
+
 @end
