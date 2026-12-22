@@ -1663,6 +1663,9 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
                 [self.overviewController keyboardMappingChanged];
                 [self.showDesktopController keyboardMappingChanged];
                 [self.keyboardManager keyboardMappingChanged];
+            } else if (mappingEvent->request == XCB_MAPPING_MODIFIER) {
+                // Alt can move to other keys too; its release ends Alt-Tab.
+                [self.keyboardManager keyboardMappingChanged];
             }
             break;
         }

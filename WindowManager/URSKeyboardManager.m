@@ -18,6 +18,9 @@
 
 @interface URSKeyboardManager ()
 @property (strong, nonatomic) NSMutableArray *altKeycodes;
+// Every passive grab taken on the root, as @[keycode, modifiers], so they
+// can be given back exactly even after the keys moved to other keycodes.
+@property (strong, nonatomic) NSMutableArray *grabbedKeys;
 @property (strong, nonatomic) NSTimer *altReleasePollTimer;
 @property (assign, nonatomic) xcb_keycode_t tabKeycode;
 @property (assign, nonatomic) xcb_keycode_t escapeKeycode;
@@ -45,6 +48,7 @@
     _altKeyPressed = NO;
     _shiftKeyPressed = NO;
     _altKeycodes = [[NSMutableArray alloc] init];
+    _grabbedKeys = [[NSMutableArray alloc] init];
     _altReleasePollTimer = nil;
     _tabKeycode = 23;
     _escapeKeycode = 0;
@@ -59,8 +63,6 @@
 - (void)setupKeyboardGrabbing
 {
     @try {
-        XCBScreen *screen = [[self.connection screens] objectAtIndex:0];
-        xcb_window_t root = [[screen rootWindow] window];
         xcb_connection_t *conn = [self.connection connection];
 
         const xcb_setup_t *setup = xcb_get_setup(conn);
@@ -111,17 +113,9 @@
                     XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
                 };
                 for (int j = 0; j < 4; j++) {
-                    xcb_grab_key(conn, 0, root,
-                                 XCB_MOD_MASK_1 | lockMasks[j],
-                                 keycode,
-                                 XCB_GRAB_MODE_ASYNC,
-                                 XCB_GRAB_MODE_ASYNC);
+                    [self grabKeycode:keycode modifiers:XCB_MOD_MASK_1 | lockMasks[j]];
 
-                    xcb_grab_key(conn, 0, root,
-                                 XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | lockMasks[j],
-                                 keycode,
-                                 XCB_GRAB_MODE_ASYNC,
-                                 XCB_GRAB_MODE_ASYNC);
+                    [self grabKeycode:keycode modifiers:XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | lockMasks[j]];
                 }
 
                 tabFound = YES;
@@ -151,11 +145,7 @@
                     XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
                 };
                 for (int j = 0; j < 4; j++) {
-                    xcb_grab_key(conn, 0, root,
-                                 XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | lockMasks[j],
-                                 keycode,
-                                 XCB_GRAB_MODE_ASYNC,
-                                 XCB_GRAB_MODE_ASYNC);
+                    [self grabKeycode:keycode modifiers:XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | lockMasks[j]];
                 }
             }
 
@@ -173,11 +163,7 @@
                     XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
                 };
                 for (int j = 0; j < 4; j++) {
-                    xcb_grab_key(conn, 0, root,
-                                 XCB_MOD_MASK_1 | lockMasks[j],
-                                 keycode,
-                                 XCB_GRAB_MODE_ASYNC,
-                                 XCB_GRAB_MODE_ASYNC);
+                    [self grabKeycode:keycode modifiers:XCB_MOD_MASK_1 | lockMasks[j]];
                 }
             }
         }
@@ -207,12 +193,8 @@
                 XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
             };
             for (int j = 0; j < 4; j++) {
-                xcb_grab_key(conn, 0, root,
-                             XCB_MOD_MASK_1 | fbLockMasks[j], 23,
-                             XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);
-                xcb_grab_key(conn, 0, root,
-                             XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | fbLockMasks[j], 23,
-                             XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);
+                [self grabKeycode:23 modifiers:XCB_MOD_MASK_1 | fbLockMasks[j]];
+                [self grabKeycode:23 modifiers:XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | fbLockMasks[j]];
             }
         }
 
@@ -222,6 +204,26 @@
     } @catch (NSException *exception) {
         NSLog(@"[Alt-Tab] Exception in setupKeyboardGrabbing: %@", exception.reason);
     }
+}
+
+- (void)grabKeycode:(xcb_keycode_t)keycode modifiers:(uint16_t)modifiers
+{
+    XCBScreen *screen = [[self.connection screens] objectAtIndex:0];
+    xcb_grab_key([self.connection connection], 0, [[screen rootWindow] window], modifiers,
+                 keycode, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);
+    [self.grabbedKeys addObject:@[ @(keycode), @(modifiers) ]];
+}
+
+- (void)releaseKeyGrabs
+{
+    XCBScreen *screen = [[self.connection screens] objectAtIndex:0];
+    xcb_window_t root = [[screen rootWindow] window];
+    for (NSArray *grab in self.grabbedKeys) {
+        xcb_ungrab_key([self.connection connection], [grab[0] unsignedCharValue], root,
+                       [grab[1] unsignedShortValue]);
+    }
+    [self.grabbedKeys removeAllObjects];
+    [self.connection flush];
 }
 
 - (void)readKeysymsFromReply:(xcb_get_keyboard_mapping_reply_t *)reply
@@ -240,111 +242,22 @@
 
 - (void)keyboardMappingChanged
 {
-    xcb_connection_t *conn = [self.connection connection];
-    const xcb_setup_t *setup = xcb_get_setup(conn);
-    xcb_get_keyboard_mapping_reply_t *reply = xcb_get_keyboard_mapping_reply(conn,
-        xcb_get_keyboard_mapping(conn, setup->min_keycode,
-                                 setup->max_keycode - setup->min_keycode + 1), NULL);
-    if (!reply) {
-        return;
-    }
-    [self readKeysymsFromReply:reply minKeycode:setup->min_keycode];
-    free(reply);
+    // Another layout can put Tab, W, Return or Alt on other keycodes: the
+    // grabs taken for the old ones would catch the wrong keys and miss
+    // the right ones, so everything is read and grabbed afresh.
+    [self releaseKeyGrabs];
+    self.tabKeycode = 0;
+    self.escapeKeycode = 0;
+    self.wKeycode = 0;
+    self.returnKeycode = 0;
+    [self.altKeycodes removeAllObjects];
+    [self setupKeyboardGrabbing];
 }
 
 - (void)cleanupKeyboardGrabbing
 {
-    @try {
-        XCBScreen *screen = [[self.connection screens] objectAtIndex:0];
-        xcb_window_t root = [[screen rootWindow] window];
-        xcb_connection_t *conn = [self.connection connection];
-
-        xcb_get_keyboard_mapping_cookie_t cookie = xcb_get_keyboard_mapping(
-            conn, 8, 248);
-
-        xcb_get_keyboard_mapping_reply_t *reply =
-            xcb_get_keyboard_mapping_reply(conn, cookie, NULL);
-        if (!reply) {
-            NSLog(@"[Alt-Tab] Warning: Failed to get keyboard mapping during cleanup");
-            uint16_t fbLockMasks[] = {
-                0, XCB_MOD_MASK_LOCK, XCB_MOD_MASK_2,
-                XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
-            };
-            for (int j = 0; j < 4; j++) {
-                xcb_ungrab_key(conn, 23, root, XCB_MOD_MASK_1 | fbLockMasks[j]);
-                xcb_ungrab_key(conn, 23, root,
-                               XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | fbLockMasks[j]);
-            }
-            [self.connection flush];
-            return;
-        }
-
-        xcb_keysym_t *keysyms = xcb_get_keyboard_mapping_keysyms(reply);
-        int keysyms_len = xcb_get_keyboard_mapping_keysyms_length(reply);
-
-        BOOL tabFound = NO;
-        for (int i = 0; i < keysyms_len; i++) {
-            if (keysyms[i] == XK_Tab) {
-                xcb_keycode_t keycode = 8 + (i / reply->keysyms_per_keycode);
-
-                uint16_t lockMasks[] = {
-                    0, XCB_MOD_MASK_LOCK, XCB_MOD_MASK_2,
-                    XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
-                };
-                for (int j = 0; j < 4; j++) {
-                    xcb_ungrab_key(conn, keycode, root,
-                                   XCB_MOD_MASK_1 | lockMasks[j]);
-                    xcb_ungrab_key(conn, keycode, root,
-                                   XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | lockMasks[j]);
-                }
-
-                tabFound = YES;
-                break;
-            }
-        }
-
-        if (!tabFound) {
-            uint16_t fbLockMasks2[] = {
-                0, XCB_MOD_MASK_LOCK, XCB_MOD_MASK_2,
-                XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
-            };
-            for (int j = 0; j < 4; j++) {
-                xcb_ungrab_key(conn, 23, root, XCB_MOD_MASK_1 | fbLockMasks2[j]);
-                xcb_ungrab_key(conn, 23, root,
-                               XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | fbLockMasks2[j]);
-            }
-        }
-
-        if (self.wKeycode != 0) {
-            uint16_t lockMasks[] = {
-                0, XCB_MOD_MASK_LOCK, XCB_MOD_MASK_2,
-                XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
-            };
-            for (int j = 0; j < 4; j++) {
-                xcb_ungrab_key(conn, self.wKeycode, root,
-                               XCB_MOD_MASK_1 | XCB_MOD_MASK_SHIFT | lockMasks[j]);
-            }
-        }
-
-        if (self.returnKeycode != 0) {
-            uint16_t lockMasks[] = {
-                0, XCB_MOD_MASK_LOCK, XCB_MOD_MASK_2,
-                XCB_MOD_MASK_LOCK | XCB_MOD_MASK_2
-            };
-            for (int j = 0; j < 4; j++) {
-                xcb_ungrab_key(conn, self.returnKeycode, root,
-                               XCB_MOD_MASK_1 | lockMasks[j]);
-            }
-        }
-
-        free(reply);
-        [self.connection flush];
-
-        [self stopAltReleasePoll];
-
-    } @catch (NSException *exception) {
-        NSLog(@"[Alt-Tab] Exception in cleanupKeyboardGrabbing: %@", exception.reason);
-    }
+    [self releaseKeyGrabs];
+    [self stopAltReleasePoll];
 }
 
 #pragma mark - Key Event Handling
