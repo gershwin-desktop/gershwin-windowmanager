@@ -358,13 +358,8 @@ static CGFloat WMLastScaleFactor = 1.0;
     }
 
     /* Only now is it known whether clients are framed flush (compositor
-     * active) or with a 1 px border.  The GNUstep backend reads
-     * _GNUSTEP_FRAME_OFFSETS once, when it first sees
-     * _NET_SUPPORTING_WM_CHECK, and ignores later changes, so an application
-     * started before this point would keep provisional offsets and place its
-     * windows 1-2 px off.  Publish the offsets first, then the check, and
-     * only after the compositing decision (activated, failed or not
-     * requested). */
+     * active) or with a 1 px border; this corrects the offsets published at
+     * registration if the compositor was asked for but did not start. */
     [self publishRootWindowProperties];
 
     // Periodically re-publish root _NET_SUPPORTING_WM_CHECK and _GNUSTEP_FRAME_OFFSETS
@@ -521,8 +516,17 @@ static CGFloat WMLastScaleFactor = 1.0;
     EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:connection];
     [ewmhService updateNetWmState:selectionManagerWindow];
 
-    /* _NET_SUPPORTING_WM_CHECK and _GNUSTEP_FRAME_OFFSETS are published by
-     * publishRootWindowProperties once the compositing decision is final. */
+    /* The GNUstep backend reads _GNUSTEP_FRAME_OFFSETS once, when it first
+     * sees _NET_SUPPORTING_WM_CHECK, and ignores later changes.  Both are
+     * published now, because the compositor's own start runs a GNUstep
+     * helper that needs a window manager to map its window, so the offsets
+     * are those of the compositor as requested: flush when it is asked for,
+     * with a border otherwise.  publishRootWindowProperties corrects them
+     * should the compositor fail to start. */
+    [ewmhService updateGNUStepFrameOffsetsForRootWindow:[screen rootWindow]
+                                       compositorActive:self.compositingRequested];
+    [ewmhService putPropertiesForRootWindow:[screen rootWindow]
+                                andWmWindow:selectionManagerWindow];
 
     // Set initial workarea to full screen (no struts yet)
     [ewmhService updateWorkareaForRootWindow:[screen rootWindow]

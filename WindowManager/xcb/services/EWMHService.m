@@ -1905,13 +1905,18 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
  * position content below the decoration, leaving a visible gap. */
 - (void) updateGNUStepFrameOffsetsForRootWindow:(XCBWindow *)aRootWindow
 {
+    [self updateGNUStepFrameOffsetsForRootWindow:aRootWindow
+                                compositorActive:URSActiveCompositor() != nil];
+}
+
+- (void) updateGNUStepFrameOffsetsForRootWindow:(XCBWindow *)aRootWindow
+                               compositorActive:(BOOL)compositorActive
+{
     if (!aRootWindow)
         return;
 
     TitleBarSettingsService *settings = [TitleBarSettingsService sharedInstance];
     uint16_t titleHeight = [settings heightDefined] ? [settings height] : [settings defaultHeight];
-
-    BOOL compositorActive = URSActiveCompositor() != nil;
 
     /* 15 window styles x 4 offsets (l, r, t, b), 16-bit each, matching what
      * the GNUstep backend reads (XA_CARDINAL, format 16, 60 items). */

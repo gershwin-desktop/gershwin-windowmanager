@@ -247,6 +247,10 @@
 - (void) activateGershwinAppForPid:(pid_t)pid;
 - (void) updateNetSupported:(NSArray*)atomsArray forRootWindow:(XCBWindow*)aRootWindow;
 - (void) updateGNUStepFrameOffsetsForRootWindow:(XCBWindow*)aRootWindow;
+/* The same with the compositor's state given, for the time before it is
+ * known whether the compositor runs. */
+- (void) updateGNUStepFrameOffsetsForRootWindow:(XCBWindow*)aRootWindow
+                               compositorActive:(BOOL)compositorActive;
 - (void) updateNetWmState:(XCBWindow*) aWindow;
 - (uint32_t) netWMPidForWindow:(XCBWindow *)aWindow;
 - (void) toggleFullscreenForWindow:(XCBWindow *)aWindow;
