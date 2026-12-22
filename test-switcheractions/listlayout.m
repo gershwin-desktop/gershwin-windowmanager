@@ -67,6 +67,23 @@ int main(void)
   PASS(fits(9, 4, 400), "a narrow screen still holds the panel");
   PASS(fits(1, 0, 800), "a single window fits");
 
+  // Shrunk icons stay on the 2 px grid and on whole pixels, so they are
+  // drawn sharp, also for a screen of odd or fractional width.
+  all = YES;
+  for (i = 1; i <= 40; i++) {
+    CGFloat widths[] = { 800, 637.5, 401 };
+    NSUInteger w;
+    for (w = 0; w < 3; w++) {
+      NSUInteger j;
+      l = [URSSwitcherListLayout layoutForCount: i selectedIndex: i - 1 maxPanelWidth: widths[w]];
+      all = all && l != nil && fmod(l.iconSize, 2.0) == 0 && fmod(l.panelWidth, 2.0) == 0;
+      for (j = l.shownRange.location; j < NSMaxRange(l.shownRange); j++) {
+        all = all && fmod([l iconXAtIndex: j], 1.0) == 0;
+      }
+    }
+  }
+  PASS(all, "icons are an even number of pixels and start on whole pixels");
+
   [arp release];
   return 0;
 }

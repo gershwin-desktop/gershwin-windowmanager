@@ -21,6 +21,13 @@ const CGFloat URSSwitcherListMinPanelWidth = 400.0;
 
 @implementation URSSwitcherListLayout
 
+// Down to an even number of pixels: the desktop lays everything out on a
+// 2 px grid, and a shrunk icon on whole pixels stays sharp where one at
+// 35.04 px would be resampled across pixel edges.
+static CGFloat URSEvenFloor(CGFloat value) {
+    return 2.0 * floor(value / 2.0);
+}
+
 static CGFloat URSRowWidth(NSUInteger count, CGFloat icon, CGFloat spacing) {
     return count == 0 ? 0.0 : count * icon + (count - 1) * spacing;
 }
@@ -49,11 +56,13 @@ static CGFloat URSRowWidth(NSUInteger count, CGFloat icon, CGFloat spacing) {
         first = selected > half ? selected - half : 0;
         first = MIN(first, count - shown);
     }
-    layout.iconSize = URSSwitcherListIconSize * scale;
-    layout.spacing = URSSwitcherListIconSpacing * scale;
+    // Rounding down only ever narrows the row, so what fit still fits.
+    layout.iconSize = URSEvenFloor(URSSwitcherListIconSize * scale);
+    layout.spacing = URSEvenFloor(URSSwitcherListIconSpacing * scale);
     layout.shownRange = NSMakeRange(first, shown);
     CGFloat needed = URSRowWidth(shown, layout.iconSize, layout.spacing) + 2 * edge;
-    layout.panelWidth = MIN(maxWidth, MAX(needed, URSSwitcherListMinPanelWidth));
+    // Even, like the row, so the row is centered on whole pixels.
+    layout.panelWidth = MIN(URSEvenFloor(maxWidth), MAX(needed, URSSwitcherListMinPanelWidth));
     return layout;
 }
 
