@@ -13,6 +13,7 @@
 #import "XCBWindow.h"
 #import "XCBFrame.h"
 #import "URSWindowSwitcherOverlay.h"
+#import "URSSwitcherKeys.h"
 
 // Window entry to track original minimized state
 @interface URSWindowEntry : NSObject
@@ -64,6 +65,9 @@ extern NSString * const URSWindowSwitcherStyleKey;
 - (void)minimizeWindow:(XCBFrame *)frame;
 - (void)unminimizeWindow:(XCBFrame *)frame;
 - (NSString *)getTitleForFrame:(XCBFrame *)frame;
+// The application the window belongs to (its WM_CLASS class), nil if it
+// does not say.
+- (NSString *)applicationForFrame:(XCBFrame *)frame;
 - (NSImage *)getIconForFrame:(XCBFrame *)frame;
 - (NSImage *)convertNetWmIconData:(uint32_t *)iconData width:(int)width height:(int)height;
 
@@ -73,5 +77,15 @@ extern NSString * const URSWindowSwitcherStyleKey;
 - (void)cycleBackward;
 - (void)completeSwitching;
 - (void)cancelSwitching;
+
+// A key pressed while Alt-Tab is held acts on the chosen window without
+// ending the switcher: close (as the title bar's close button), minimize
+// (as its minimize button) or hide its application.  The window manager
+// has no hidden state for an application, so hiding minimizes every
+// window of the same WM_CLASS class.  A closed window leaves the list, a
+// minimized one stays, shown as minimized, and the choice moves on to a
+// neighbor (URSSwitcherActionPlan).  Answers NO when the switcher ended
+// because no window is left.
+- (BOOL)performAction:(URSKeyRole)action;
 
 @end

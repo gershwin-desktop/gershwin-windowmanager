@@ -28,6 +28,7 @@ static const CGFloat kSelectionPadding = 6.0;
 @interface URSWindowSwitcherOverlayView : NSView
 @property (strong, nonatomic) NSArray *titles;
 @property (strong, nonatomic) NSArray *icons;  // Array of NSImage objects (or NSNull for missing icons)
+@property (strong, nonatomic) NSArray *minimized;  // NSNumber BOOLs, may be nil
 @property (assign, nonatomic) NSInteger selectedIndex;
 @property (assign, nonatomic) BOOL useRoundedCorners;  // Whether to use rounded corners
 @end
@@ -94,6 +95,12 @@ static const CGFloat kSelectionPadding = 6.0;
             [selectionPath stroke];
         }
         
+        // Faded like a window put away, so the list shows what minimizing
+        // from the switcher did without the window leaving it.
+        BOOL minimized = i < (NSInteger)[self.minimized count] &&
+            [[self.minimized objectAtIndex:i] boolValue];
+        CGFloat fraction = minimized ? 0.4 : 1.0;
+
         // Try to get the actual app icon
         NSImage *appIcon = nil;
         if (self.icons && i < [self.icons count]) {
@@ -108,7 +115,7 @@ static const CGFloat kSelectionPadding = 6.0;
             [appIcon drawInRect:iconRect
                        fromRect:NSZeroRect
                       operation:NSCompositeSourceOver
-                       fraction:1.0];
+                       fraction:fraction];
         } else {
             // Fallback: Draw a placeholder icon with app initial (as before)
             NSBezierPath *iconPath = [NSBezierPath bezierPathWithRoundedRect:iconRect
@@ -121,7 +128,7 @@ static const CGFloat kSelectionPadding = 6.0;
             NSColor *iconColor = [NSColor colorWithCalibratedHue:hue
                                                       saturation:0.6
                                                       brightness:0.7
-                                                           alpha:1.0];
+                                                           alpha:fraction];
             [iconColor set];
             [iconPath fill];
             
@@ -150,6 +157,10 @@ static const CGFloat kSelectionPadding = 6.0;
         // Truncate if too long
         if ([selectedTitle length] > 40) {
             selectedTitle = [[selectedTitle substringToIndex:37] stringByAppendingString:@"..."];
+        }
+        if (self.selectedIndex < (NSInteger)[self.minimized count] &&
+            [[self.minimized objectAtIndex:self.selectedIndex] boolValue]) {
+            selectedTitle = [selectedTitle stringByAppendingString:@" (minimized)"];
         }
         
         NSDictionary *titleAttrs = @{
@@ -255,6 +266,13 @@ static const CGFloat kSelectionPadding = 6.0;
 }
 
 - (void)updateWithTitles:(NSArray *)titles icons:(NSArray *)icons currentIndex:(NSInteger)index {
+    [self updateWithTitles:titles icons:icons minimized:nil currentIndex:index];
+}
+
+- (void)updateWithTitles:(NSArray *)titles
+                   icons:(NSArray *)icons
+               minimized:(NSArray *)minimized
+            currentIndex:(NSInteger)index {
     if (!titles || [titles count] == 0) {
         [self hide];
         return;
@@ -292,6 +310,7 @@ static const CGFloat kSelectionPadding = 6.0;
     [view setFrame:NSMakeRect(0, 0, windowWidth, windowHeight)];
     view.titles = titles;
     view.icons = icons;  // May be nil for fallback to letter icons
+    view.minimized = minimized;
     view.selectedIndex = index;
     
     // Check if compositing is active to determine whether to use rounded corners

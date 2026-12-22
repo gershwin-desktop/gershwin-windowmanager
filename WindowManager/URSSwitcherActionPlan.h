@@ -1,0 +1,35 @@
+/*
+ * Copyright (c) 2026 Simon Peter
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#import <Foundation/Foundation.h>
+#import "URSSwitcherKeys.h"
+
+// What a key pressed while Alt-Tab is held does to the switcher's list: a
+// closed window leaves it, a minimized one (and with hide, every window of
+// its application) stays, shown as minimized, and the choice moves on to a
+// neighbor so the next press acts on another window.  Pure logic; the
+// switcher does the X work.
+@interface URSSwitcherActionPlan : NSObject
+
+// Indexes into the list before the action.
+@property (readonly, nonatomic) NSIndexSet *closedIndexes;
+@property (readonly, nonatomic) NSIndexSet *minimizedIndexes;
+// Index into the list after the closed windows left it, NSNotFound when the
+// list is empty.
+@property (readonly, nonatomic) NSUInteger chosenIndex;
+
+// minimized: NSNumber BOOLs, one per window in switcher order.
+// applications: the WM_CLASS class of each, NSNull for none; with none a
+// window is its own application.  skipsMinimized is YES where minimized
+// windows are not shown (the flow), so the choice never lands on one there
+// while another is left.  nil for a role that is no action.
++ (instancetype)planForAction:(URSKeyRole)action
+                  chosenIndex:(NSUInteger)chosen
+                    minimized:(NSArray *)minimized
+                 applications:(NSArray *)applications
+               skipsMinimized:(BOOL)skipsMinimized;
+
+@end

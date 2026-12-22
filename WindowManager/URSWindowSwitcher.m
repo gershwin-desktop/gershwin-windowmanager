@@ -12,6 +12,7 @@
 #import "URSFocusManager.h"
 #import "URSWindowListFilter.h"
 #import "URSWindowFlowController.h"
+#import "URSSwitcherActionPlan.h"
 #import "URSCompositorLookup.h"
 
 @protocol URSCompositingManaging <NSObject>
@@ -603,6 +604,19 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     }
 }
 
+- (NSString *)applicationForFrame:(XCBFrame *)frame {
+    XCBWindow *client = [frame childWindowForKey:ClientWindow];
+    if (!client) {
+        return nil;
+    }
+    // Read once per window: the class never changes while it is mapped.
+    if ([[client windowClass] count] == 0) {
+        [[ICCCMService sharedInstanceWithConnection:self.connection] wmClassForWindow:client];
+    }
+    NSString *application = [[client windowClass] firstObject];
+    return [application length] > 0 ? application : nil;
+}
+
 - (NSImage *)convertNetWmIconData:(uint32_t *)iconData width:(int)width height:(int)height {
     if (!iconData || width <= 0 || height <= 0) return nil;
 
@@ -977,28 +991,12 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     self.isSwitching = YES;
     self.overlayVisible = NO;
     
-    // Build title and icon arrays for the overlay (saved for when the timer fires)
-    // The overlay shows: [Current, Next, Third, ...]
-    NSMutableArray *titles = [NSMutableArray array];
-    NSMutableArray *icons = [NSMutableArray array];
-    for (URSWindowEntry *entry in self.windowEntries) {
-        [titles addObject:entry.title];
-        if (entry.icon) {
-            [icons addObject:entry.icon];
-        } else {
-            [icons addObject:[NSNull null]];
-        }
-    }
-    
     // Defer overlay appearance: only show the switcher window if Alt is held
     // for at least 100ms. Quick Alt-Tab taps complete silently without an overlay.
     self.showOverlayTimer = [NSTimer scheduledTimerWithTimeInterval:0.1
                                                              target:self
                                                            selector:@selector(showOverlayTimerFired:)
-                                                           userInfo:@{
-                                                               @"titles": titles,
-                                                               @"icons": icons
-                                                           }
+                                                           userInfo:nil
                                                             repeats:NO];
     
     // If there's more than one window, immediately cycle to next window
@@ -1056,24 +1054,41 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     self.showOverlayTimer = nil;
     if (!self.isSwitching) return;
     
-    NSDictionary *userInfo = [timer userInfo];
-    NSArray *titles = [userInfo objectForKey:@"titles"];
-    NSArray *icons = [userInfo objectForKey:@"icons"];
-    
-    if (!titles || [titles count] == 0) return;
+    // The list as it is now: a window may have been closed or minimized
+    // from the switcher before it showed.
+    if ([self.windowEntries count] == 0) return;
 
-    if ([URSWindowSwitcher windowsFlyStyleSelected]) {
-        NSMutableArray *frames = [NSMutableArray array];
-        for (URSWindowEntry *entry in self.windowEntries) {
+    if ([URSWindowSwitcher windowsFlyStyleSelected] && [self showFlow]) {
+        return;
+    }
+    [self showListOverlay];
+}
+
+// The flow of the windows not minimized, from the chosen one on.  NO when
+// it cannot be shown (no compositing, fewer than two windows).
+- (BOOL)showFlow {
+    NSMutableArray *frames = [NSMutableArray array];
+    NSUInteger selected = 0;
+    for (NSUInteger i = 0; i < [self.windowEntries count]; i++) {
+        URSWindowEntry *entry = [self.windowEntries objectAtIndex:i];
+        if ((NSInteger)i == self.currentIndex) {
+            selected = [frames count];
+        }
+        // Minimized from the switcher, it is still on the screen until the
+        // minimize runs, but no longer belongs in the row.
+        if (!entry.wasMinimized) {
             [frames addObject:entry.frame];
         }
-        XCBFrame *chosen = [self.flowController showFrames:frames
-                                             selectedIndex:(NSUInteger)self.currentIndex];
-        if (chosen) {
-            [self followFlowSelection:chosen];
-            return;
-        }
     }
+    XCBFrame *chosen = [self.flowController showFrames:frames selectedIndex:selected];
+    if (!chosen) {
+        return NO;
+    }
+    [self followFlowSelection:chosen];
+    return YES;
+}
+
+- (void)showListOverlay {
     
     // Like the flow, the panel belongs on the primary monitor.
     XCBScreen *screen = [[self.connection screens] objectAtIndex:0];
@@ -1083,8 +1098,8 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     [self.overlay showCenteredInScreenFrame:NSMakeRect(NSMinX(usable),
                                                        [screen height] - NSMaxY(usable),
                                                        NSWidth(usable), NSHeight(usable))];
-    [self.overlay updateWithTitles:titles icons:icons currentIndex:self.currentIndex];
     self.overlayVisible = YES;
+    [self updateListOverlay];
     
     //NSLog(@"[WindowSwitcher] Overlay shown after 250ms delay, selected index: %ld",
           //(long)self.currentIndex);
@@ -1115,19 +1130,101 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     
     // Update overlay display with new selection (only if overlay is already visible)
     if (self.overlayVisible) {
-        NSMutableArray *titles = [NSMutableArray array];
-        NSMutableArray *icons = [NSMutableArray array];
-        for (URSWindowEntry *e in self.windowEntries) {
-            [titles addObject:e.title];
-            if (e.icon) {
-                [icons addObject:e.icon];
-            } else {
-                [icons addObject:[NSNull null]];
-            }
-        }
-        
-        [self.overlay updateWithTitles:titles icons:icons currentIndex:self.currentIndex];
+        [self updateListOverlay];
     }
+}
+
+- (void)updateListOverlay {
+    NSMutableArray *titles = [NSMutableArray array];
+    NSMutableArray *icons = [NSMutableArray array];
+    NSMutableArray *minimized = [NSMutableArray array];
+    for (URSWindowEntry *e in self.windowEntries) {
+        [titles addObject:e.title];
+        [icons addObject:e.icon ?: (id)[NSNull null]];
+        [minimized addObject:@(e.wasMinimized)];
+    }
+    [self.overlay updateWithTitles:titles
+                             icons:icons
+                         minimized:minimized
+                      currentIndex:self.currentIndex];
+}
+
+#pragma mark - Actions While Switching
+
+- (BOOL)performAction:(URSKeyRole)action {
+    if (!self.isSwitching) {
+        return NO;
+    }
+    if (self.currentIndex < 0 || self.currentIndex >= (NSInteger)[self.windowEntries count]) {
+        return YES;
+    }
+    BOOL flowShown = [self.flowController isShown];
+    NSMutableArray *minimized = [NSMutableArray array];
+    NSMutableArray *applications = [NSMutableArray array];
+    for (URSWindowEntry *entry in self.windowEntries) {
+        [minimized addObject:@(entry.wasMinimized)];
+        // Only hiding needs to know; the others save the round trips.
+        NSString *application = action == URSKeyRoleHideApplication
+            ? [self applicationForFrame:entry.frame] : nil;
+        [applications addObject:application ?: (id)[NSNull null]];
+    }
+    URSSwitcherActionPlan *plan = [URSSwitcherActionPlan planForAction:action
+                                                           chosenIndex:(NSUInteger)self.currentIndex
+                                                             minimized:minimized
+                                                          applications:applications
+                                                        skipsMinimized:flowShown];
+    if (!plan) {
+        return YES;
+    }
+
+    @try {
+        __block BOOL refused = NO;
+        [plan.closedIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+            URSWindowEntry *entry = [self.windowEntries objectAtIndex:i];
+            XCBFrame *frame = entry.frame;
+            XCBWindow *client = [frame childWindowForKey:ClientWindow];
+            // As the title bar's close button: the frame is marked as going
+            // only once the client was asked to close.
+            if (client && [client canClose] && [client close]) {
+                [frame setNeedDestroy:YES];
+            } else {
+                refused = YES;
+            }
+        }];
+        if (refused) {
+            // Asked nothing, or busy asking the user: the window stays, and
+            // so does the list.
+            return YES;
+        }
+        [plan.minimizedIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+            URSWindowEntry *entry = [self.windowEntries objectAtIndex:i];
+            [entry.frame minimize];
+            entry.wasMinimized = YES;
+        }];
+        [self.connection flush];
+    } @catch (NSException *exception) {
+        NSLog(@"[WindowSwitcher] Exception performing action %ld: %@", (long)action, exception.reason);
+        return YES;
+    }
+
+    [self.windowEntries removeObjectsAtIndexes:plan.closedIndexes];
+    if (plan.chosenIndex == NSNotFound || [self.windowEntries count] == 0) {
+        [self cancelSwitching];
+        return NO;
+    }
+    self.currentIndex = (NSInteger)plan.chosenIndex;
+
+    if (flowShown) {
+        if (![self showFlow]) {
+            // Fewer than two windows left to fly: the list takes over, where
+            // the minimized ones show as such.
+            [self.flowController close];
+            [self showListOverlay];
+        }
+    } else if (self.overlayVisible) {
+        [self updateListOverlay];
+    }
+    return YES;
 }
 
 - (void)completeSwitching {

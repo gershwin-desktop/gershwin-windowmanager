@@ -88,6 +88,8 @@ WindowManager/
 │
 ├── URSWindowSwitcher.h/m           Alt-Tab window switcher logic
 ├── URSWindowSwitcherOverlay.h/m    Window switcher overlay rendering
+├── URSSwitcherKeys.h/m             Which key does what while switching or in the overview (pure logic)
+├── URSSwitcherActionPlan.h/m       Close, minimize, hide while switching: list and choice (pure logic)
 ├── URSWindowFlowController.h/m     Alt-Tab flow: windows flown into a row
 ├── URSFlowLayout.h/m               Alt-Tab flow layout (pure geometry)
 ├── URSDeckLayout.h/m               Alt-Tab deck layout, a carousel (pure geometry)

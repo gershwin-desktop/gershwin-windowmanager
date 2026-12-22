@@ -23,5 +23,11 @@
 // Update display with current titles, icons, and selection
 // Pass nil for icons array to use fallback letter-based icons
 - (void)updateWithTitles:(NSArray *)titles icons:(NSArray *)icons currentIndex:(NSInteger)index;
+// minimized: NSNumber BOOLs in parallel with titles; a minimized window's
+// icon is drawn faded, as a minimized window is out of the way.
+- (void)updateWithTitles:(NSArray *)titles
+                   icons:(NSArray *)icons
+               minimized:(NSArray *)minimized
+            currentIndex:(NSInteger)index;
 
 @end

@@ -1,0 +1,110 @@
+/*
+ * Copyright (c) 2026 Simon Peter
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+// What closing, minimizing and hiding while Alt-Tab is held do to the
+// switcher's list, and where the choice goes next.  Headless.
+// Run with:  gnustep-tests test-switcheractions
+
+#import <Foundation/Foundation.h>
+#import "Testing.h"
+#include "../WindowManager/URSSwitcherActionPlan.m"
+
+static NSArray *noneMinimized(NSUInteger n)
+{
+  NSMutableArray *a = [NSMutableArray array];
+  for (NSUInteger i = 0; i < n; i++) {
+    [a addObject: @NO];
+  }
+  return a;
+}
+
+static URSSwitcherActionPlan *plan(URSKeyRole action, NSUInteger chosen,
+                                   NSArray *minimized, NSArray *apps, BOOL skips)
+{
+  return [URSSwitcherActionPlan planForAction: action chosenIndex: chosen
+                                    minimized: minimized applications: apps
+                               skipsMinimized: skips];
+}
+
+int main(void)
+{
+  NSAutoreleasePool *arp = [NSAutoreleasePool new];
+  NSArray *apps4 = @[ @"Terminal", @"TextEdit", @"Mail", @"TextEdit" ];
+  URSSwitcherActionPlan *p;
+
+  p = plan(URSKeyRoleCloseWindow, 1, noneMinimized(4), apps4, NO);
+  PASS_EQUAL(p.closedIndexes, [NSIndexSet indexSetWithIndex: 1], "the closed window leaves the list");
+  PASS_EQUAL(p.minimizedIndexes, [NSIndexSet indexSet], "closing minimizes nothing");
+  PASS(p.chosenIndex == 1, "the window after the closed one takes its place as the choice");
+
+  p = plan(URSKeyRoleCloseWindow, 3, noneMinimized(4), apps4, NO);
+  PASS(p.chosenIndex == 2, "closing the last window chooses the one before it, its neighbor");
+
+  p = plan(URSKeyRoleCloseWindow, 2, @[ @NO, @NO, @NO, @YES ], apps4, YES);
+  PASS(p.chosenIndex == 1, "in the flow the choice goes back past a minimized last window");
+
+  p = plan(URSKeyRoleCloseWindow, 0, noneMinimized(1), @[ @"Mail" ], NO);
+  PASS(p.chosenIndex == NSNotFound, "closing the only window leaves nothing chosen");
+
+  p = plan(URSKeyRoleCloseWindow, 1, @[ @NO, @NO, @YES, @NO ], apps4, YES);
+  PASS(p.chosenIndex == 2, "in the flow the choice passes over a minimized window");
+  p = plan(URSKeyRoleCloseWindow, 1, @[ @NO, @NO, @YES, @NO ], apps4, NO);
+  PASS(p.chosenIndex == 1, "in the list the choice may land on a minimized window");
+  p = plan(URSKeyRoleCloseWindow, 0, @[ @NO, @YES ], @[ @"A", @"B" ], YES);
+  PASS(p.chosenIndex == 0, "with only minimized windows left the flow still chooses one");
+
+  p = plan(URSKeyRoleMinimizeWindow, 1, noneMinimized(4), apps4, NO);
+  PASS_EQUAL(p.closedIndexes, [NSIndexSet indexSet], "a minimized window stays in the list");
+  PASS_EQUAL(p.minimizedIndexes, [NSIndexSet indexSetWithIndex: 1], "only the chosen window is minimized");
+  PASS(p.chosenIndex == 2, "the choice moves to the next window");
+
+  p = plan(URSKeyRoleMinimizeWindow, 3, noneMinimized(4), apps4, NO);
+  PASS(p.chosenIndex == 0, "minimizing the last window moves the choice round to the first");
+
+  p = plan(URSKeyRoleMinimizeWindow, 0, @[ @NO, @YES, @NO ], @[ @"A", @"B", @"C" ], YES);
+  PASS(p.chosenIndex == 2, "in the flow the choice passes over windows minimized before");
+
+  p = plan(URSKeyRoleMinimizeWindow, 1, @[ @NO, @YES, @NO ], @[ @"A", @"B", @"C" ], NO);
+  PASS_EQUAL(p.minimizedIndexes, [NSIndexSet indexSet], "a window already minimized is not minimized again");
+  PASS(p.chosenIndex == 1, "and the choice stays on it");
+
+  p = plan(URSKeyRoleMinimizeWindow, 0, noneMinimized(1), @[ @"A" ], NO);
+  PASS(p.chosenIndex == 0, "the only window stays chosen when minimized");
+
+  p = plan(URSKeyRoleHideApplication, 1, noneMinimized(4), apps4, NO);
+  NSMutableIndexSet *textEdit = [NSMutableIndexSet indexSetWithIndex: 1];
+  [textEdit addIndex: 3];
+  PASS_EQUAL(p.minimizedIndexes, textEdit, "hiding minimizes every window of the application");
+  PASS_EQUAL(p.closedIndexes, [NSIndexSet indexSet], "hiding closes nothing");
+  PASS(p.chosenIndex == 2, "the choice moves to the next window of another application");
+
+  p = plan(URSKeyRoleHideApplication, 3, noneMinimized(4), apps4, NO);
+  PASS(p.chosenIndex == 0, "the next window of another application is looked for round the end");
+
+  p = plan(URSKeyRoleHideApplication, 0, @[ @NO, @YES, @NO ], @[ @"A", @"A", @"A" ], NO);
+  NSMutableIndexSet *a = [NSMutableIndexSet indexSetWithIndex: 0];
+  [a addIndex: 2];
+  PASS_EQUAL(p.minimizedIndexes, a, "windows of the application minimized before are left as they are");
+  PASS(p.chosenIndex == 0, "with only that application the choice stays where it was");
+
+  p = plan(URSKeyRoleHideApplication, 0, noneMinimized(3),
+           @[ [NSNull null], [NSNull null], @"B" ], NO);
+  PASS_EQUAL(p.minimizedIndexes, [NSIndexSet indexSetWithIndex: 0],
+             "a window without an application name is hidden alone");
+  PASS(p.chosenIndex == 1, "and the choice moves to the next window");
+
+  p = plan(URSKeyRoleHideApplication, 1, noneMinimized(3), @[ @"A", @"B" ], NO);
+  PASS_EQUAL(p.minimizedIndexes, [NSIndexSet indexSetWithIndex: 1],
+             "fewer application names than windows count as none for the rest");
+
+  PASS(plan(URSKeyRolePick, 0, noneMinimized(2), @[ @"A", @"B" ], NO) == nil,
+       "a key that is no action makes no plan");
+  PASS(plan(URSKeyRoleCloseWindow, 5, noneMinimized(2), @[ @"A", @"B" ], NO) == nil,
+       "a choice outside the list makes no plan");
+
+  [arp release];
+  return 0;
+}

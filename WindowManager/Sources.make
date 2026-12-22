@@ -30,6 +30,8 @@ WINDOWMANAGER_OBJC_FILES = \
 		URSOverviewLayout.m \
 		URSOverviewController.m \
 		URSWindowListFilter.m \
+		URSSwitcherKeys.m \
+		URSSwitcherActionPlan.m \
 		URSOverviewTitleLabel.m \
 		URSGlobalKey.m \
 		URSHotCorner.m \

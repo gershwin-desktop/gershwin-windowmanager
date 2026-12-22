@@ -12,6 +12,7 @@
 #import "XCBFrame.h"
 #import "XCBScreen.h"
 #import "EWMHService.h"
+#import "URSSwitcherKeys.h"
 #import <xcb/xcb.h>
 #import <X11/keysym.h>
 
@@ -22,6 +23,13 @@
 @property (assign, nonatomic) xcb_keycode_t escapeKeycode;
 @property (assign, nonatomic) xcb_keycode_t wKeycode;
 @property (assign, nonatomic) xcb_keycode_t returnKeycode;
+// The unshifted keysym of every key, so a key pressed while the keyboard is
+// grabbed for Alt-Tab can be told by what it means, not where it sits.
+@property (strong, nonatomic) NSDictionary *keysymsByKeycode;
+// The last key released and when: X repeats a held key as a release and a
+// press with the same time, and a held Q must close one window, not all.
+@property (assign, nonatomic) xcb_keycode_t lastReleasedKeycode;
+@property (assign, nonatomic) xcb_timestamp_t lastReleaseTime;
 @end
 
 @implementation URSKeyboardManager
@@ -72,6 +80,19 @@
         xcb_keysym_t *keysyms = xcb_get_keyboard_mapping_keysyms(reply);
         int keysyms_len = xcb_get_keyboard_mapping_keysyms_length(reply);
 
+        NSMutableDictionary *keysymMap = [NSMutableDictionary dictionary];
+        for (int i = 0; i < keysyms_len; i += reply->keysyms_per_keycode) {
+            if (keysyms[i] != XCB_NO_SYMBOL) {
+                keysymMap[@(setup->min_keycode + i / reply->keysyms_per_keycode)] = @(keysyms[i]);
+            }
+        }
+        self.keysymsByKeycode = keysymMap;
+
+        // Only Tab and the few shortcuts below are grabbed here.  The keys
+        // that act while switching (URSSwitcherKeys) are never grabbed on
+        // their own: they arrive through the whole keyboard grab Alt-Tab
+        // takes and gives back, so typing them in an application is never
+        // taken away.
         BOOL tabFound = NO;
         for (int i = 0; i < keysyms_len; i++) {
             if (keysyms[i] == XK_Alt_L || keysyms[i] == XK_Alt_R ||
@@ -351,6 +372,10 @@
             [self startAltReleasePoll];
         }
 
+        if (self.windowSwitcher.isSwitching && [self performSwitcherActionForKeyPress:event]) {
+            return;
+        }
+
         if (event->detail == self.escapeKeycode && self.windowSwitcher.isSwitching) {
             xcb_connection_t *conn = [self.connection connection];
             xcb_ungrab_keyboard(conn, XCB_CURRENT_TIME);
@@ -363,7 +388,8 @@
         // Shift+Alt+W — close focused window.
         // Alt+W (without Shift) is left ungrabbed on purpose so that apps
         // with their own Alt+W binding (e.g. close-tab in a browser) can
-        // handle it first.
+        // handle it first.  While Alt-Tab is held, W (with or without
+        // Shift) closes the chosen window instead (above).
         if (event->detail == self.wKeycode && altPressed && shiftPressed
             && !self.windowSwitcher.isSwitching) {
             xcb_connection_t *conn = [self.connection connection];
@@ -437,9 +463,35 @@
     }
 }
 
+// YES when the key acted on the chosen window (URSSwitcherKeys).
+- (BOOL)performSwitcherActionForKeyPress:(xcb_key_press_event_t *)event
+{
+    uint32_t keysym = [self.keysymsByKeycode[@(event->detail)] unsignedIntValue];
+    URSKeyRole role = [URSSwitcherKeys roleOfKeysym:keysym
+                                            inState:URSKeyInputSwitching
+                                           findText:nil];
+    if (role != URSKeyRoleCloseWindow && role != URSKeyRoleMinimizeWindow &&
+        role != URSKeyRoleHideApplication) {
+        return NO;
+    }
+    if (event->detail == self.lastReleasedKeycode && event->time == self.lastReleaseTime) {
+        return YES;
+    }
+    if (![self.windowSwitcher performAction:role]) {
+        // The last window went: nothing is left to switch to.
+        xcb_ungrab_keyboard([self.connection connection], XCB_CURRENT_TIME);
+        [self.connection flush];
+        [self stopAltReleasePoll];
+    }
+    return YES;
+}
+
 - (void)handleKeyRelease:(xcb_key_release_event_t *)event
 {
     @try {
+        self.lastReleasedKeycode = event->detail;
+        self.lastReleaseTime = event->time;
+
         if ([self.altKeycodes containsObject:@(event->detail)]) {
             self.altKeyPressed = NO;
         }

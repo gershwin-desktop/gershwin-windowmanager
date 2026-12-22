@@ -1,0 +1,3 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+# The rules are Foundation only, so they are compiled into the tests directly.
+ADDITIONAL_INCLUDE_DIRS += -I../WindowManager
