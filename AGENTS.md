@@ -23,6 +23,9 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
 
 ## Tests
 
+- Every X server started for tests (a private Xvfb or Xorg) runs its
+  programs with the desktop's fonts:
+  `FONTCONFIG_FILE=/System/Library/Preferences/fonts.conf`, never DejaVu.
 - Save-set suite (regression test for ICCCM §4.1.4): `gnustep-tests test-saveset`
   from the repo root. Uses the GNUstep ObjectTesting framework (`PASS()`);
   needs a live X server (`DISPLAY` set). Writes `tests.log`/`tests.sum`

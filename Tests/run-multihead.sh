@@ -45,6 +45,11 @@ unset DISPLAY
 # GNUstep.sh reads unset variables, so -u only starts here.
 set -u
 
+# The desktop's fonts, as in a Gershwin session, for everything started on
+# the private display: without this fontconfig falls back to other faces.
+FONTCONFIG_FILE=${FONTCONFIG_FILE:-/System/Library/Preferences/fonts.conf}
+export FONTCONFIG_FILE
+
 passes=0
 fails=0
 skips=0
