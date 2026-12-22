@@ -107,6 +107,10 @@ typedef void (^dispatch_block_t)(void);
 // Removes the presentation only if it is still the one installed: another
 // may have replaced it while it was closing.
 - (void)removePresentation:(id<URSWindowPresentation>)presentation;
+// The window (a frame) a window without a frame of its own hangs from (a
+// sheet, a drawer, a popover), XCB_NONE for others: such a window goes with
+// it wherever a presentation shows it.
+@property (copy, nonatomic) xcb_window_t (^attachedWindowParent)(xcb_window_t window);
 - (void)presentationChanged;
 
 // Play an effect on the window where it stands.  Ignored while the window

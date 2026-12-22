@@ -350,6 +350,17 @@ static CGFloat WMLastScaleFactor = 1.0;
         for (URSAttachmentController *attachments in self.attachmentControllers) {
             attachments.compositingManager = self.compositingManager;
         }
+        NSArray *attachmentControllers = self.attachmentControllers;
+        self.compositingManager.attachedWindowParent = ^xcb_window_t(xcb_window_t window) {
+            for (URSAttachmentController *attachments in attachmentControllers) {
+                xcb_window_t client = [attachments parentOfWindow:window];
+                if (client != XCB_NONE) {
+                    XCBFrame *frame = [attachments frameOfClient:client];
+                    return frame ? [frame window] : XCB_NONE;
+                }
+            }
+            return XCB_NONE;
+        };
         self.wobblyWindowsController = [[URSWobblyWindowsController alloc] init];
         self.wobblyWindowsController.compositingManager = self.compositingManager;
         __weak URSHybridEventHandler *weakSelf = self;

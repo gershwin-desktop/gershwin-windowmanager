@@ -12,6 +12,7 @@
 #define _DEFAULT_SOURCE  // For usleep
 #import "URSCompositingManager.h"
 #import "URSTriangleSpans.h"
+#import "URSAttachedWindowPresentation.h"
 #import "URSShadowSize.h"
 #import "URSImageUpload.h"
 #import "URSShapePath.h"
@@ -381,6 +382,9 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 // Animation timer
 @property (strong, nonatomic) NSTimer *animationTimer;
 @property (strong, nonatomic) id<URSWindowPresentation> presentation;
+// What is painted: the presentation, with the windows hanging from
+// others going with them (URSAttachedWindowPresentation).
+@property (strong, nonatomic) id<URSWindowPresentation> paintedPresentation;
 @property (assign, nonatomic) NSUInteger activeAnimations;
 
 @end
@@ -3423,7 +3427,7 @@ static inline BOOL URSWindowLooksLikeMenuBar(int16_t y, uint16_t width,
 
     // Damage arrives where windows are, but a presentation shows them
     // elsewhere; repainting everything is the only way to be right.
-    if (self.presentation) {
+    if (self.paintedPresentation) {
         xcb_xfixes_destroy_region([self.connection connection], damage);
         damage = [self getScreenRegion];
         bounds = (xcb_rectangle_t){ 0, 0, self.screenWidth, self.screenHeight };
@@ -3508,7 +3512,7 @@ static inline xcb_render_transform_t URSIdentityTransform(void) {
 
 // A presentation in motion needs frames like an animation does.
 - (BOOL)needsAnimationFrames {
-    return self.activeAnimations != 0 || [self.presentation isAnimating];
+    return self.activeAnimations != 0 || [self.paintedPresentation isAnimating];
 }
 
 - (void)startAnimationTimerIfNeeded {
@@ -3537,7 +3541,7 @@ static inline xcb_render_transform_t URSIdentityTransform(void) {
         [self stopAnimationTimerIfIdle];
         return;
     }
-    if ([self.presentation isAnimating]) {
+    if ([self.paintedPresentation isAnimating]) {
         [self damageScreen];
     }
     for (URSCompositeWindow *cw in [self.cwindows allValues]) {
@@ -4586,6 +4590,23 @@ static const double URSProjectiveEdgeMargin = 0.25;
 - (void)setPresentation:(id<URSWindowPresentation>)presentation {
     id<URSWindowPresentation> replaced = _presentation;
     _presentation = presentation;
+    if (presentation && self.attachedWindowParent) {
+        __weak URSCompositingManager *weakSelf = self;
+        self.paintedPresentation = [[URSAttachedWindowPresentation alloc]
+            initWithPresentation:presentation
+                  parentOfWindow:self.attachedWindowParent
+                    rectOfWindow:^NSRect(xcb_window_t window) {
+                        URSCompositeWindow *cw = [weakSelf findCWindow:window];
+                        if (!cw) {
+                            return NSZeroRect;
+                        }
+                        return NSMakeRect(cw.x, cw.y,
+                                          (double)cw.width + 2.0 * cw.borderWidth,
+                                          (double)cw.height + 2.0 * cw.borderWidth);
+                    }];
+    } else {
+        self.paintedPresentation = presentation;
+    }
     if (replaced && replaced != presentation &&
         [replaced respondsToSelector:@selector(presentationWasReplaced)]) {
         [replaced presentationWasReplaced];
@@ -4607,7 +4628,7 @@ static const double URSProjectiveEdgeMargin = 0.25;
         byId[@(cw.windowId)] = cw;
     }
     NSMutableArray *ordered = [NSMutableArray arrayWithCapacity:[paintList count]];
-    for (NSNumber *windowId in [self.presentation paintOrderForWindows:ids]) {
+    for (NSNumber *windowId in [self.paintedPresentation paintOrderForWindows:ids]) {
         [ordered addObject:byId[windowId]];
     }
     return ordered;
@@ -4626,10 +4647,10 @@ static const double URSProjectiveEdgeMargin = 0.25;
 - (xcb_xfixes_region_t)newRegion:(xcb_xfixes_region_t)region
           inPresentationArea:(BOOL)inside {
     if (region == XCB_NONE ||
-        ![self.presentation respondsToSelector:@selector(presentationArea)]) {
+        ![self.paintedPresentation respondsToSelector:@selector(presentationArea)]) {
         return XCB_NONE;
     }
-    NSRect area = NSIntersectionRect([self.presentation presentationArea],
+    NSRect area = NSIntersectionRect([self.paintedPresentation presentationArea],
                                      NSMakeRect(0, 0, self.screenWidth, self.screenHeight));
     xcb_connection_t *conn = [self.connection connection];
     xcb_rectangle_t areaRect = { (int16_t)NSMinX(area), (int16_t)NSMinY(area),
@@ -4648,7 +4669,7 @@ static const double URSProjectiveEdgeMargin = 0.25;
 }
 
 - (void)paintPresentationVeilInRegion:(xcb_xfixes_region_t)region {
-    double dimming = [self.presentation backdropDimming];
+    double dimming = [self.paintedPresentation backdropDimming];
     if (dimming <= 0.0) {
         return;
     }
@@ -4671,8 +4692,8 @@ static const double URSProjectiveEdgeMargin = 0.25;
 - (void)paintPresentedWindowInPlace:(URSCompositeWindow *)cw
                           freshRegion:(xcb_xfixes_region_t)freshRegion {
     NSRect presentedRect;
-    if (self.presentation == nil || !cw.viewable ||
-        ![self.presentation getPaintRect:&presentedRect
+    if (self.paintedPresentation == nil || !cw.viewable ||
+        ![self.paintedPresentation getPaintRect:&presentedRect
                                forWindow:cw.windowId
                               windowRect:NSMakeRect(cw.x, cw.y,
                                                     (double)cw.width + 2.0 * cw.borderWidth,
@@ -4974,12 +4995,12 @@ static const double URSProjectiveEdgeMargin = 0.25;
 
 // How opaque the installed presentation wants a window it does not move.
 - (double)presentationOpacityForWindow:(URSCompositeWindow *)cw {
-    if (!self.presentation) {
+    if (!self.paintedPresentation) {
         return 1.0;
     }
     // Outside its area a presentation leaves the windows as they are.
-    if ([self.presentation respondsToSelector:@selector(presentationArea)] &&
-        !NSIntersectsRect([self.presentation presentationArea],
+    if ([self.paintedPresentation respondsToSelector:@selector(presentationArea)] &&
+        !NSIntersectsRect([self.paintedPresentation presentationArea],
                           NSMakeRect(cw.x, cw.y,
                                      (double)cw.width + 2.0 * cw.borderWidth,
                                      (double)cw.height + 2.0 * cw.borderWidth))) {
@@ -4988,7 +5009,7 @@ static const double URSProjectiveEdgeMargin = 0.25;
     // A live miniature is part of its Dock on the screen, so it fades with
     // the Dock (Alt-Tab, the overview), not as the minimized window it is.
     xcb_window_t shownAs = cw.liveMiniature ? cw.miniatureDock : cw.windowId;
-    return URSClampDouble([self.presentation opacityForWindow:shownAs], 0.0, 1.0);
+    return URSClampDouble([self.paintedPresentation opacityForWindow:shownAs], 0.0, 1.0);
 }
 
 // Mask that fades a window's shadow with it: XCB_NONE when it is not faded,
@@ -5150,7 +5171,7 @@ static const double URSProjectiveEdgeMargin = 0.25;
     }
     // The windows' own stacking, for those a presentation also shows in place.
     NSArray<URSCompositeWindow *> *stackedList = [paintList copy];
-    if ([self.presentation respondsToSelector:@selector(paintOrderForWindows:)]) {
+    if ([self.paintedPresentation respondsToSelector:@selector(paintOrderForWindows:)]) {
         paintList = [self paintListInPresentationOrder:paintList];
     }
     // Ensure shadow exists before the main loop (paintWindow: skips
@@ -5181,7 +5202,7 @@ static const double URSProjectiveEdgeMargin = 0.25;
         // The presentation order only swaps the presented windows among their
         // places, so at each place the stacking's own window is the one to
         // show in place, under whatever is painted there now.
-        if (self.presentation != nil && stackIndex < [stackedList count]) {
+        if (self.paintedPresentation != nil && stackIndex < [stackedList count]) {
             [self paintPresentedWindowInPlace:[stackedList objectAtIndex:stackIndex]
                                   freshRegion:freshRegion];
         }
@@ -5193,8 +5214,8 @@ static const double URSProjectiveEdgeMargin = 0.25;
         miniaturesDue = miniaturesByDock[@(cw.windowId)];
 
         NSRect presentedRect;
-        BOOL presented = self.presentation != nil && cw.viewable &&
-            [self.presentation getPaintRect:&presentedRect
+        BOOL presented = self.paintedPresentation != nil && cw.viewable &&
+            [self.paintedPresentation getPaintRect:&presentedRect
                                   forWindow:cw.windowId
                                  windowRect:NSMakeRect(cw.x, cw.y,
                                                        (double)cw.width + 2.0 * cw.borderWidth,
