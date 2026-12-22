@@ -19,6 +19,9 @@
  */
 #import <Foundation/Foundation.h>
 #import "Testing.h"
+#import "URSBackgroundRender.h"
+#include <stdlib.h>
+#include <string.h>
 
 extern int CCReady(void);
 extern int CCMoveKeepsStackingOrder(void);
@@ -26,8 +29,23 @@ extern int CCRestackDirtiesStackingOrder(void);
 extern int CCLookupFindsTheCompositor(void);
 extern int CCPaintAsksTheServerNothing(void);
 
-int main(void)
+int main(int argc, char **argv)
 {
+  /* Turning compositing on renders the desktop picture in a helper: this
+   * program run again with the flag, as the window manager is.  Without
+   * answering it here, that run went through the tests a second time,
+   * found the screen already redirected and reported a failure. */
+  if (argc == 5 && strcmp(argv[1], [URSRenderBackgroundFlag UTF8String]) == 0) {
+    NSAutoreleasePool *helperPool = [NSAutoreleasePool new];
+    int status;
+    [[NSUserDefaults standardUserDefaults] setBool: YES forKey: @"GSSuppressAppIcon"];
+    status = URSRenderBackgroundMain([NSString stringWithUTF8String: argv[2]],
+                                     (NSUInteger)strtoul(argv[3], NULL, 10),
+                                     (NSUInteger)strtoul(argv[4], NULL, 10));
+    [helperPool release];
+    return status;
+  }
+
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
 
   START_SET("compositor cost")
