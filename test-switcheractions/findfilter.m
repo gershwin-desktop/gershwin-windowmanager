@@ -71,6 +71,13 @@ int main(void)
   PASS_EQUAL([F textByDeletingBackward: @"a\U0001F600"], @"a",
              "Backspace takes a character outside the basic plane whole");
 
+  PASS([[F hintForText: @"zq" matches: [NSIndexSet indexSet]] isEqual: @"No windows match"],
+       "a search that found nothing says so");
+  PASS([F hintForText: @"zq" matches: [NSIndexSet indexSetWithIndex: 0]] == nil,
+       "a search that found a window needs no hint");
+  PASS([F hintForText: nil matches: [NSIndexSet indexSet]] == nil,
+       "nor does an overview of no windows before anything is typed");
+
   PASS(![F escapeClosesWithText: @"rep"], "Escape with typed text only clears it");
   PASS([F escapeClosesWithText: @""], "Escape without typed text closes the overview");
   PASS([F escapeClosesWithText: nil], "Escape with no text at all closes the overview");

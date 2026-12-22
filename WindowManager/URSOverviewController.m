@@ -571,6 +571,18 @@ static const NSTimeInterval URSOverviewRefilterDuration = 0.2;
     self.selectedItem = nil;
     [self.titleLabel hide];
     [self select:next];
+
+    // An empty screen alone would not tell a search that found nothing
+    // from an overview that is slow to draw.
+    NSString *hint = [URSWindowFindFilter hintForText:text matches:matches];
+    if (hint) {
+        if (!self.titleLabel) {
+            self.titleLabel = [[URSOverviewTitleLabel alloc] init];
+        }
+        NSRect area = [self screenArea];
+        NSRect middle = NSMakeRect(NSMinX(area), NSMinY(area), NSWidth(area), NSHeight(area) / 2.0);
+        [self.titleLabel showTitle:hint centeredOnBottomOfSlot:middle];
+    }
 }
 
 - (BOOL)handleKeyRelease:(xcb_key_release_event_t *)event {

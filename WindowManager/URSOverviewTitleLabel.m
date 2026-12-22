@@ -62,7 +62,7 @@ NSString *URSStringTruncatedInMiddle(NSString *string, NSDictionary *attributes,
     NSRect textRect = NSInsetRect([self bounds], URSLabelHorizontalPadding, 0);
     textRect.origin.y = floor((NSHeight([self bounds]) - textHeight) * 0.5);
     textRect.size.height = textHeight;
-    [URSStringTruncatedInMiddle(self.title, attributes, NSWidth(textRect) - 1.0)
+    [URSStringTruncatedInMiddle(self.title, attributes, NSWidth(textRect))
         drawInRect:textRect withAttributes:attributes];
 }
 
@@ -96,7 +96,8 @@ NSString *URSStringTruncatedInMiddle(NSString *string, NSDictionary *attributes,
     // Window frames are in device pixels, the view draws in points.
     CGFloat scale = [self userSpaceScaleFactor];
     NSSize textSize = [title sizeWithAttributes:[URSOverviewTitleLabelView titleAttributes]];
-    CGFloat width = MIN(ceil(textSize.width) + 2 * URSLabelHorizontalPadding, URSLabelMaxWidth);
+    // A point to spare, so a title that fits is never cut by rounding.
+    CGFloat width = MIN(ceil(textSize.width) + 1.0 + 2 * URSLabelHorizontalPadding, URSLabelMaxWidth);
     NSSize size = NSMakeSize(width * scale, URSLabelHeight * scale);
 
     // The label straddles the slot's bottom edge.  Root pixels count down

@@ -34,6 +34,10 @@
 + (NSUInteger)selectionAfterFilteringWithSelected:(NSUInteger)selected
                                           matches:(NSIndexSet *)matches;
 
+// What the overview says in place of a window's title when the typed text
+// matches no window, nil while there is a match or nothing is typed.
++ (NSString *)hintForText:(NSString *)text matches:(NSIndexSet *)matches;
+
 // Whether Return closes the overview.  Without typed text it always does
 // (with or without a window chosen, as before typing existed); with text it
 // does only when a window is left to pick, so Return on a search that

@@ -64,6 +64,13 @@ static BOOL URSContainsIgnoringCase(id string, NSString *text) {
     return [matches firstIndex];
 }
 
++ (NSString *)hintForText:(NSString *)text matches:(NSIndexSet *)matches {
+    if ([text length] == 0 || [matches count] > 0) {
+        return nil;
+    }
+    return @"No windows match";
+}
+
 + (BOOL)returnClosesWithText:(NSString *)text matches:(NSIndexSet *)matches {
     return [text length] == 0 || [matches count] > 0;
 }
