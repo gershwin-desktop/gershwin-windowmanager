@@ -90,6 +90,23 @@ int main(void)
   PASS_EQUAL([URSSwitcherKeys textOfKeysym: XK_eacute], @"\u00e9", "Latin-1 letters type");
   PASS_EQUAL([URSSwitcherKeys textOfKeysym: 0x10003b1], @"\u03b1",
              "Unicode keysyms type their character");
+  PASS_EQUAL([URSSwitcherKeys textOfKeysym: XK_Cyrillic_a], @"\u0430",
+             "a Cyrillic keysym types its letter");
+  PASS_EQUAL([URSSwitcherKeys textOfKeysym: XK_Greek_OMEGA], @"\u03a9",
+             "a Greek keysym types its letter");
+  PASS_EQUAL([URSSwitcherKeys textOfKeysym: XK_hebrew_aleph], @"\u05d0",
+             "a Hebrew keysym types its letter");
+  PASS_EQUAL([URSSwitcherKeys textOfKeysym: XK_kana_A], @"\u30a2",
+             "a kana keysym types its letter");
+  PASS_EQUAL([URSSwitcherKeys textOfKeysym: XK_lstroke], @"\u0142",
+             "a Latin-2 keysym types its letter");
+  PASS_EQUAL([URSSwitcherKeys textOfKeysym: XK_EuroSign], @"\u20ac",
+             "the euro sign types");
+  PASS_EQUAL([URSSwitcherKeys textOfKeysym: XK_KP_5], @"5",
+             "a keypad digit types its digit");
+  PASS([URSSwitcherKeys textOfKeysym: XK_KP_Tab] == nil
+       && [URSSwitcherKeys textOfKeysym: XK_dead_acute] == nil,
+       "keys that type a control character or wait for the next key type nothing");
   PASS([URSSwitcherKeys textOfKeysym: XK_Return] == nil
        && [URSSwitcherKeys textOfKeysym: XK_F9] == nil
        && [URSSwitcherKeys textOfKeysym: 0] == nil,

@@ -6,6 +6,7 @@
 
 #import "URSSwitcherKeys.h"
 #import <X11/keysym.h>
+#import "URSKeysymUnicode.h"
 
 // Keysyms from here on carry a Unicode code point in their low bits.
 static const uint32_t URSUnicodeKeysymBase = 0x01000000;
@@ -78,18 +79,40 @@ static const uint32_t URSUnicodeKeysymBase = 0x01000000;
     }
 }
 
-+ (NSString *)textOfKeysym:(uint32_t)keysym {
-    uint32_t character = 0;
+// The character a keysym below the Unicode ones stands for, 0 for none.
+static uint32_t URSLegacyKeysymCharacter(uint32_t keysym) {
     // Latin-1 keysyms are their own code points.
     if ((keysym >= 0x20 && keysym <= 0x7e) || (keysym >= 0xa0 && keysym <= 0xff)) {
-        character = keysym;
-    } else if (keysym > URSUnicodeKeysymBase && keysym <= URSUnicodeKeysymBase + 0x10ffff) {
-        character = keysym - URSUnicodeKeysymBase;
-        if (character < 0x20 || (character >= 0x7f && character < 0xa0) ||
-            (character >= 0xd800 && character <= 0xdfff)) {
-            return nil;
+        return keysym;
+    }
+    size_t low = 0;
+    size_t high = sizeof(URSKeysymUnicodeTable) / sizeof(URSKeysymUnicodeTable[0]);
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (URSKeysymUnicodeTable[middle].keysym < keysym) {
+            low = middle + 1;
+        } else {
+            high = middle;
         }
+    }
+    if (low < sizeof(URSKeysymUnicodeTable) / sizeof(URSKeysymUnicodeTable[0]) &&
+        URSKeysymUnicodeTable[low].keysym == keysym) {
+        return URSKeysymUnicodeTable[low].character;
+    }
+    return 0;
+}
+
++ (NSString *)textOfKeysym:(uint32_t)keysym {
+    uint32_t character = 0;
+    if (keysym > URSUnicodeKeysymBase && keysym <= URSUnicodeKeysymBase + 0x10ffff) {
+        character = keysym - URSUnicodeKeysymBase;
     } else {
+        character = URSLegacyKeysymCharacter(keysym);
+    }
+    // Control characters (the keypad's Tab and Enter) and lone surrogates
+    // type nothing into a line of text.
+    if (character < 0x20 || (character >= 0x7f && character < 0xa0) ||
+        (character >= 0xd800 && character <= 0xdfff)) {
         return nil;
     }
     uint32_t little = NSSwapHostIntToLittle(character);
