@@ -34,6 +34,20 @@ int main(void)
        "its application opens a dialog transient for it");
   liveKey(XK_Alt_L, NO);
   PASS(liveWaitForActive(liveDialog), "releasing Alt gives the dialog the focus");
+  liveDestroyAll();
+
+  /* A sheet hangs from its window instead of getting a frame. */
+  xcb_window_t letter = liveOpen("Unsaved letter", "AsksWithSheet", LiveAsksWithSheet);
+  other = liveOpen("Another window", "OtherApp", LiveClosesWhenAsked);
+  PASS(liveWaitForActive(other), "again the window opened last is active");
+  liveKey(XK_Alt_L, YES);
+  livePress(XK_Tab);
+  livePress(XK_q);
+  liveWait(600);
+  PASS(liveDeleteRequestsOf(letter) == 1 && liveDialog != XCB_WINDOW_NONE,
+       "Q on a window that asks with a sheet opens the sheet");
+  liveKey(XK_Alt_L, NO);
+  PASS(liveWaitForFocus(liveDialog), "releasing Alt gives the sheet the focus");
 
   liveCloseAll();
   [arp release];

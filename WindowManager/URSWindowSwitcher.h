@@ -41,6 +41,9 @@ extern NSString * const URSWindowSwitcherStyleKey;
 
 @property (strong, nonatomic) XCBConnection *connection;
 @property (weak, nonatomic) URSFocusManager *focusManager;
+// The controllers of sheets, drawers and popovers (URSAttachmentController),
+// to find the sheet a window asked with when Q closed it.
+@property (copy, nonatomic) NSArray *attachmentControllers;
 @property (strong, nonatomic) NSMutableArray *windowEntries;   // Array of URSWindowEntry
 @property (assign, nonatomic) NSInteger currentIndex;          // Current position during switching
 @property (assign, nonatomic) BOOL isSwitching;               // Whether we're in the middle of switching

@@ -293,6 +293,7 @@ static CGFloat WMLastScaleFactor = 1.0;
                                     [[URSDrawerController alloc] initWithConnection:connection],
                                     [[URSPopoverController alloc] initWithConnection:connection],
                                     self.flipSideController ];
+    self.windowSwitcher.attachmentControllers = self.attachmentControllers;
     self.snappingMenuController.flipSideController = self.flipSideController;
     self.flipSideController.framer = self;
 

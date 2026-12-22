@@ -14,6 +14,7 @@
 #import "URSWindowFlowController.h"
 #import "URSSwitcherActionPlan.h"
 #import "URSCompositorLookup.h"
+#import "URSAttachmentController.h"
 
 @protocol URSCompositingManaging <NSObject>
 - (void)damageScreen;
@@ -1387,6 +1388,19 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
             frames[@([frame window])] = frame;
         }
         free(reply);
+
+        // A sheet gets no frame of its own: it hangs from the window that
+        // asked, which passes it the focus, so that window stands for it.
+        if ([self.askedToCloseClients containsObject:@([client window])]) {
+            for (URSAttachmentController *attachments in self.attachmentControllers) {
+                for (NSNumber *attached in [attachments attachedWindowsOfWindow:[client window]]) {
+                    if ([attachments takesParentFocusOfWindow:[attached unsignedIntValue]]) {
+                        owners[@([frame window])] = @([client window]);
+                        frames[@([frame window])] = frame;
+                    }
+                }
+            }
+        }
     }
     if ([owners count] == 0) {
         return nil;

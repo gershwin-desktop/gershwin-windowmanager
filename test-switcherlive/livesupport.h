@@ -20,7 +20,10 @@
 typedef enum {
   LiveClosesWhenAsked,
   LiveRefusesToClose,
-  LiveAsksWithDialog
+  LiveAsksWithDialog,
+  // Asks with a document-modal sheet (WM_WINDOW_ROLE "sheet"), as
+  // GNUstep's document windows do.
+  LiveAsksWithSheet
 } LiveCloseBehavior;
 
 #define LIVE_MAX_WINDOWS 32
@@ -34,8 +37,10 @@ static int liveDeleteRequests[LIVE_MAX_WINDOWS];
 static int liveWindowCount;
 // The dialog the last window asked with, XCB_WINDOW_NONE before.
 static xcb_window_t liveDialog;
+// The WM_WINDOW_ROLE the next liveCreate gives its window, NULL for none.
+static const char *liveCreateRole;
 
-static xcb_atom_t liveAtom(const char *name)
+static inline xcb_atom_t liveAtom(const char *name)
 {
   xcb_intern_atom_reply_t *r =
       xcb_intern_atom_reply(conn, xcb_intern_atom(conn, 0, strlen(name), name), NULL);
@@ -44,7 +49,7 @@ static xcb_atom_t liveAtom(const char *name)
   return a;
 }
 
-static BOOL liveConnect(void)
+static inline BOOL liveConnect(void)
 {
   int eventBase, errorBase, major, minor;
 
@@ -59,7 +64,7 @@ static BOOL liveConnect(void)
   return YES;
 }
 
-static xcb_window_t liveCreate(const char *title, const char *wmClass, size_t classLength,
+static inline xcb_window_t liveCreate(const char *title, const char *wmClass, size_t classLength,
                                int16_t x, int16_t y, xcb_window_t transientFor)
 {
   xcb_window_t w = xcb_generate_id(conn);
@@ -79,12 +84,17 @@ static xcb_window_t liveCreate(const char *title, const char *wmClass, size_t cl
     xcb_change_property(conn, XCB_PROP_MODE_REPLACE, w, XCB_ATOM_WM_TRANSIENT_FOR,
                         XCB_ATOM_WINDOW, 32, 1, &transientFor);
   }
+  if (liveCreateRole != NULL) {
+    xcb_change_property(conn, XCB_PROP_MODE_REPLACE, w, liveAtom("WM_WINDOW_ROLE"),
+                        XCB_ATOM_STRING, 8, strlen(liveCreateRole), liveCreateRole);
+    liveCreateRole = NULL;
+  }
   xcb_map_window(conn, w);
   xcb_flush(conn);
   return w;
 }
 
-static int liveIndexOf(xcb_window_t w)
+static inline int liveIndexOf(xcb_window_t w)
 {
   int i;
 
@@ -97,7 +107,7 @@ static int liveIndexOf(xcb_window_t w)
 }
 
 // Answers what the window manager sent meanwhile.
-static void livePump(void)
+static inline void livePump(void)
 {
   xcb_generic_event_t *event;
   xcb_atom_t deleteWindow = liveAtom("WM_DELETE_WINDOW");
@@ -110,7 +120,11 @@ static void livePump(void)
         liveDeleteRequests[i]++;
         if (liveBehaviors[i] == LiveClosesWhenAsked) {
           xcb_destroy_window(conn, message->window);
-        } else if (liveBehaviors[i] == LiveAsksWithDialog && liveDialog == XCB_WINDOW_NONE) {
+        } else if ((liveBehaviors[i] == LiveAsksWithDialog || liveBehaviors[i] == LiveAsksWithSheet)
+                   && liveDialog == XCB_WINDOW_NONE) {
+          if (liveBehaviors[i] == LiveAsksWithSheet) {
+            liveCreateRole = "sheet";
+          }
           liveDialog = liveCreate("Save changes?", "dialog\0LiveTest", sizeof("dialog\0LiveTest"),
                                   200, 200, message->window);
         }
@@ -121,7 +135,7 @@ static void livePump(void)
   }
 }
 
-static void liveWait(int milliseconds)
+static inline void liveWait(int milliseconds)
 {
   int waited;
 
@@ -132,7 +146,7 @@ static void liveWait(int milliseconds)
   livePump();
 }
 
-static BOOL liveIsClient(xcb_window_t w)
+static inline BOOL liveIsClient(xcb_window_t w)
 {
   xcb_get_property_reply_t *r = xcb_get_property_reply(
       conn, xcb_get_property(conn, 0, screen->root, liveAtom("_NET_CLIENT_LIST"),
@@ -153,7 +167,7 @@ static BOOL liveIsClient(xcb_window_t w)
   return found;
 }
 
-static xcb_window_t liveActiveWindow(void)
+static inline xcb_window_t liveActiveWindow(void)
 {
   xcb_get_property_reply_t *r = xcb_get_property_reply(
       conn, xcb_get_property(conn, 0, screen->root, liveAtom("_NET_ACTIVE_WINDOW"),
@@ -167,7 +181,7 @@ static xcb_window_t liveActiveWindow(void)
   return w;
 }
 
-static BOOL liveWaitForActive(xcb_window_t w)
+static inline BOOL liveWaitForActive(xcb_window_t w)
 {
   int i;
 
@@ -180,8 +194,25 @@ static BOOL liveWaitForActive(xcb_window_t w)
   return NO;
 }
 
+// Waits up to three seconds for the window to have the keyboard focus.
+static inline BOOL liveWaitForFocus(xcb_window_t w)
+{
+  int i;
+
+  for (i = 0; i < 30; i++) {
+    xcb_get_input_focus_reply_t *r = xcb_get_input_focus_reply(conn, xcb_get_input_focus(conn), NULL);
+    BOOL focused = r != NULL && r->focus == w;
+    free(r);
+    if (focused) {
+      return YES;
+    }
+    liveWait(100);
+  }
+  return NO;
+}
+
 // A document window of the given application, managed and active.
-static xcb_window_t liveOpen(const char *title, const char *application,
+static inline xcb_window_t liveOpen(const char *title, const char *application,
                              LiveCloseBehavior behavior)
 {
   char wmClass[128];
@@ -205,27 +236,27 @@ static xcb_window_t liveOpen(const char *title, const char *application,
   return w;
 }
 
-static int liveDeleteRequestsOf(xcb_window_t w)
+static inline int liveDeleteRequestsOf(xcb_window_t w)
 {
   int i = liveIndexOf(w);
   return i >= 0 ? liveDeleteRequests[i] : 0;
 }
 
-static void liveKey(KeySym keysym, BOOL down)
+static inline void liveKey(KeySym keysym, BOOL down)
 {
   XTestFakeKeyEvent(dpy, XKeysymToKeycode(dpy, keysym), down, CurrentTime);
   XSync(dpy, False);
   liveWait(60);
 }
 
-static void livePress(KeySym keysym)
+static inline void livePress(KeySym keysym)
 {
   liveKey(keysym, YES);
   liveKey(keysym, NO);
 }
 
 // Whether some client holds the pointer grabbed (the overview does).
-static BOOL livePointerGrabbed(void)
+static inline BOOL livePointerGrabbed(void)
 {
   xcb_grab_pointer_reply_t *r = xcb_grab_pointer_reply(conn,
       xcb_grab_pointer(conn, 0, screen->root, 0, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC,
@@ -237,18 +268,26 @@ static BOOL livePointerGrabbed(void)
   return grabbed;
 }
 
-static void liveCloseAll(void)
+// Destroys every window the test opened, staying connected.
+static inline void liveDestroyAll(void)
 {
   int i;
 
   for (i = 0; i < liveWindowCount; i++) {
     xcb_destroy_window(conn, liveWindows[i]);
   }
+  liveWindowCount = 0;
   if (liveDialog != XCB_WINDOW_NONE) {
     xcb_destroy_window(conn, liveDialog);
+    liveDialog = XCB_WINDOW_NONE;
   }
   xcb_flush(conn);
   liveWait(300);
+}
+
+static inline void liveCloseAll(void)
+{
+  liveDestroyAll();
   XCloseDisplay(dpy);
   xcb_disconnect(conn);
 }
