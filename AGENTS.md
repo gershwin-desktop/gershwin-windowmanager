@@ -66,6 +66,11 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   a paint pass reaches it, also where only the bounding box of an L-shaped
   damage does: `gnustep-tests test-translucentrepaint` (needs a live X
   server with no compositor running, `DISPLAY` set).
+- A press on an application's own menu bar, on Menu.app's bar or on another
+  window outside a frame keeps the focus in the application's key window
+  (a dock window that takes keys still gets it): `gnustep-tests
+  test-menubarfocus` (needs a live X server with the window manager running,
+  clicks with XTest).
 - `test/` is a manual app (KillTest.app), not part of the automated suite.
 
 ## Branching

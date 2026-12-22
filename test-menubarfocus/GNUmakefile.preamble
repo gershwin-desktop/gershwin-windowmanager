@@ -1,0 +1,4 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+# This test talks to the running window manager through the X server and
+# clicks with XTest, as the UI tests do.
+ADDITIONAL_LDFLAGS += -lxcb -lX11 -lXtst

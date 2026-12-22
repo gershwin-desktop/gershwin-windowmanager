@@ -28,6 +28,15 @@ int main(void)
   PASS(URSWindowAcceptsInputFocus(NO, YES),
        "Globally Active (GNUstep's windows) is focused through WM_TAKE_FOCUS");
 
+  PASS(!URSClickFocusesUnframedWindow(YES, YES, URSMainMenuWindowLevel),
+       "A click on an application's own menu bar leaves the focus in its key window");
+  PASS(!URSClickFocusesUnframedWindow(NO, YES, 21),
+       "A click on Menu.app's bar (No Input) leaves the focus where it is");
+  PASS(URSClickFocusesUnframedWindow(YES, YES, 21),
+       "A dock window that takes keys (the search box) gets the focus");
+  PASS(URSClickFocusesUnframedWindow(YES, NO, 0),
+       "A window that published no level gets the focus as before");
+
   PASS(URSFallbackFocusTarget(XCB_NONE) == XCB_INPUT_FOCUS_POINTER_ROOT,
        "With no window left the keys go to the window under the pointer, never None");
   PASS(URSFallbackFocusTarget(0x400026) == 0x400026,

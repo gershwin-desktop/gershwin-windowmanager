@@ -22,6 +22,22 @@ URSWindowAcceptsInputFocus(BOOL inputHint, BOOL takesFocusProtocol)
   return inputHint || takesFocusProtocol;
 }
 
+/* GNUstep's NSMainMenuWindowLevel (NSWindow.h), as the window's
+ * _GNUSTEP_WM_ATTR publishes it. */
+#define URSMainMenuWindowLevel 20
+
+/* Whether a click on a window that is not in a frame gives it the focus.
+ * An application's own menu bar (shown when Menu.app does not run) sits at
+ * the main menu level and takes part in WM_TAKE_FOCUS like every GNUstep
+ * window, but its keys belong to the application's key window: focusing
+ * the bar on the press took the focus from that window while the menu
+ * opened.  hasLevel is NO when the window published no level. */
+static inline BOOL
+URSClickFocusesUnframedWindow(BOOL acceptsInputFocus, BOOL hasLevel, int32_t level)
+{
+  return acceptsInputFocus && !(hasLevel && level == URSMainMenuWindowLevel);
+}
+
 /* Where the keyboard goes when no window can take it: the desktop window
  * if there is one, else the window under the pointer (PointerRoot).  Never
  * None: the X server throws every key away while the focus is None, global

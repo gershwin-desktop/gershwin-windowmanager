@@ -28,6 +28,7 @@
 #import "URSShapePath.h"
 #import "URSShapePathCompositing.h"
 #import "URSLiveMiniatureController.h"
+#import "URSInputFocusPolicy.h"
 #import <GNUstepGUI/GSTheme.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
@@ -3742,8 +3743,28 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
         // application to reconfigure itself above other windows.
         // A window of the No Input model (Menu.app's bar) is clicked
         // without taking the focus from the frontmost application.
-        if (!isDesktopWindow && [window acceptsInputFocus]) {
-            [window focus];
+        //
+        // A press on a window that is not in a frame can arrive on the
+        // root window (its passive grab is the outermost), with the window
+        // pressed as the child: that window is the one to consider.
+        // Focusing the root instead took the focus from the frontmost
+        // application, which deactivated and hid its menu bar while the
+        // menu the press opened was shown.
+        XCBWindow *focusTarget = window;
+        xcb_window_t rootId = [[[[self screens] firstObject] rootWindow] window];
+        if ([window window] == rootId && anEvent->child != XCB_NONE) {
+            focusTarget = [self windowForXCBId:anEvent->child];
+            if ([focusTarget isKindOfClass:[XCBFrame class]]) {
+                focusTarget = [(XCBFrame *)focusTarget childWindowForKey:ClientWindow];
+            }
+        }
+        int32_t level = 0;
+        BOOL hasLevel = focusTarget != nil &&
+            [[EWMHService sharedInstanceWithConnection:self] clientWindowLevel:&level
+                                                                    forWindow:focusTarget];
+        if (!isDesktopWindow && focusTarget != nil &&
+            URSClickFocusesUnframedWindow([focusTarget acceptsInputFocus], hasLevel, level)) {
+            [focusTarget focus];
         }
         if (!isDesktopWindow) {
             BOOL alreadyTopmost = NO;
