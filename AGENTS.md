@@ -71,6 +71,14 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   (a dock window that takes keys still gets it): `gnustep-tests
   test-menubarfocus` (needs a live X server with the window manager running,
   clicks with XTest).
+- The suites that need "the window manager running" do not start one: start
+  a private X server and the window manager built in this tree first, then
+  run them from the repo root, e.g.
+  `Xvfb :312 -screen 0 1280x800x24 +extension Composite & DISPLAY=:312
+  WindowManager/WindowManager.app/WindowManager &` (wait a few seconds), then
+  `DISPLAY=:312 gnustep-tests --sequential test-menubarfocus`.  Without a
+  window manager test-clickordering and test-focusafterclose fail (nothing
+  focuses or activates their windows) and test-menubarfocus skips.
 - `test/` is a manual app (KillTest.app), not part of the automated suite.
 
 ## Branching

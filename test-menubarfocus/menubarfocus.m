@@ -91,6 +91,20 @@ static xcb_window_t makeBar(int16_t x, uint16_t width, BOOL input, BOOL takesFoc
   return w;
 }
 
+/* Whether a window manager runs on the display: it names its check
+ * window on the root (EWMH _NET_SUPPORTING_WM_CHECK). */
+static BOOL windowManagerRuns(void)
+{
+  xcb_get_property_reply_t *r = xcb_get_property_reply(
+      conn,
+      xcb_get_property(conn, 0, screen->root, atom("_NET_SUPPORTING_WM_CHECK"),
+                       XCB_ATOM_WINDOW, 0, 1),
+      NULL);
+  BOOL runs = r && xcb_get_property_value_length(r) >= (int)sizeof(xcb_window_t);
+  free(r);
+  return runs;
+}
+
 static xcb_window_t inputFocus(void)
 {
   xcb_get_input_focus_reply_t *r =
@@ -158,6 +172,11 @@ int main(void)
   }
   screen = xcb_setup_roots_iterator(xcb_get_setup(conn)).data;
 
+  START_SET("menu bar focus")
+  if (!windowManagerRuns()) {
+    SKIP("no window manager runs on the display: start WindowManager on it first")
+  }
+
   xcb_window_t appBar = makeBar(0, 400, NO, YES, kMainMenuLevel);
   xcb_window_t menuAppBar = makeBar(400, 400, NO, NO, kStatusLevel);
   xcb_window_t searchBox = makeBar(900, 200, YES, NO, kStatusLevel);
@@ -189,6 +208,8 @@ int main(void)
   xcb_destroy_window(conn, searchBox);
   xcb_destroy_window(conn, document);
   xcb_flush(conn);
+  END_SET("menu bar focus")
+
   XCloseDisplay(dpy);
   xcb_disconnect(conn);
   [arp release];
