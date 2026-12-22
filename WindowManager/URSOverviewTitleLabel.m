@@ -12,6 +12,19 @@ static const CGFloat URSLabelHorizontalPadding = 12.0;
 static const CGFloat URSLabelHeight = 24.0;
 static const CGFloat URSLabelMaxWidth = 480.0;
 
+NSString *URSStringTruncatedInMiddle(NSString *string, NSDictionary *attributes, CGFloat width) {
+    NSString *shown = string;
+    NSUInteger keep = [string length];
+    while (keep > 2 && [shown sizeWithAttributes:attributes].width > width) {
+        keep--;
+        NSUInteger head = (keep + 1) / 2;
+        NSUInteger tail = keep - head;
+        shown = [NSString stringWithFormat:@"%@...%@", [string substringToIndex:head],
+                 [string substringFromIndex:[string length] - tail]];
+    }
+    return shown;
+}
+
 @interface URSOverviewTitleLabelView : NSView
 @property (copy, nonatomic) NSString *title;
 @end
@@ -49,7 +62,8 @@ static const CGFloat URSLabelMaxWidth = 480.0;
     NSRect textRect = NSInsetRect([self bounds], URSLabelHorizontalPadding, 0);
     textRect.origin.y = floor((NSHeight([self bounds]) - textHeight) * 0.5);
     textRect.size.height = textHeight;
-    [self.title drawInRect:textRect withAttributes:attributes];
+    [URSStringTruncatedInMiddle(self.title, attributes, NSWidth(textRect) - 1.0)
+        drawInRect:textRect withAttributes:attributes];
 }
 
 @end

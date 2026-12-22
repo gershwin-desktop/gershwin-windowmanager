@@ -33,6 +33,7 @@ WINDOWMANAGER_OBJC_FILES = \
 		URSWindowFindFilter.m \
 		URSSwitcherKeys.m \
 		URSSwitcherActionPlan.m \
+		URSSwitcherListLayout.m \
 		URSOverviewFindField.m \
 		URSOverviewTitleLabel.m \
 		URSGlobalKey.m \

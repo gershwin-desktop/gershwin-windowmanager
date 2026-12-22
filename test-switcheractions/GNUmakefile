@@ -6,7 +6,7 @@ include $(GNUSTEP_MAKEFILES)/common.make
 
 GNUSTEP_OBJ_DIR=./obj
 
-TEST_TOOL_NAME =  findfilter switcherkeys actionplan
+TEST_TOOL_NAME =  findfilter switcherkeys actionplan listlayout
 
 ADDITIONAL_CPPFLAGS += -I$(GNUSTEP_MAKEFILES)/TestFramework
 
@@ -24,6 +24,7 @@ ADDITIONAL_OBJCCFLAGS += -Wno-deprecated
 findfilter_OBJC_FILES=findfilter.m
 switcherkeys_OBJC_FILES=switcherkeys.m
 actionplan_OBJC_FILES=actionplan.m
+listlayout_OBJC_FILES=listlayout.m
 
 -include GNUmakefile.preamble
 -include make-check.mak

@@ -13,11 +13,13 @@
 
 #import "URSWindowSwitcherOverlay.h"
 #import "URSCompositingManager.h"
+#import "URSSwitcherListLayout.h"
+#import "URSOverviewTitleLabel.h"
 #import <GNUstepGUI/GSDisplayServer.h>
 
-// Constants for the switcher appearance
+// Constants for the switcher appearance; the icon row's own come from
+// URSSwitcherListLayout.
 static const CGFloat kIconSize = 48.0;
-static const CGFloat kIconSpacing = 20.0;
 static const CGFloat kPadding = 24.0;
 static const CGFloat kCornerRadius = 22.0;
 static const CGFloat kTitleHeight = 20.0;
@@ -30,6 +32,7 @@ static const CGFloat kSelectionPadding = 6.0;
 @property (strong, nonatomic) NSArray *icons;  // Array of NSImage objects (or NSNull for missing icons)
 @property (strong, nonatomic) NSArray *minimized;  // NSNumber BOOLs, may be nil
 @property (assign, nonatomic) NSInteger selectedIndex;
+@property (strong, nonatomic) URSSwitcherListLayout *layout;
 @property (assign, nonatomic) BOOL useRoundedCorners;  // Whether to use rounded corners
 @end
 
@@ -70,15 +73,15 @@ static const CGFloat kSelectionPadding = 6.0;
     [backgroundPath setLineWidth:1.0];
     [backgroundPath stroke];
     
-    // Calculate icon positions
-    CGFloat totalWidth = count * kIconSize + (count - 1) * kIconSpacing;
-    CGFloat startX = (self.bounds.size.width - totalWidth) / 2.0;
-    CGFloat iconY = kPadding + kTitleHeight + 8;
-    
+    // Icons smaller than full size stay centered on the row of full ones.
+    CGFloat iconSize = self.layout.iconSize;
+    CGFloat iconY = kPadding + kTitleHeight + 8 + (kIconSize - iconSize) / 2.0;
+    NSRange shown = self.layout.shownRange;
+
     // Draw each icon slot
-    for (NSInteger i = 0; i < count; i++) {
-        CGFloat x = startX + i * (kIconSize + kIconSpacing);
-        NSRect iconRect = NSMakeRect(x, iconY, kIconSize, kIconSize);
+    for (NSInteger i = (NSInteger)shown.location; i < (NSInteger)NSMaxRange(shown) && i < count; i++) {
+        CGFloat x = [self.layout iconXAtIndex:(NSUInteger)i];
+        NSRect iconRect = NSMakeRect(x, iconY, iconSize, iconSize);
         
         // Draw selection highlight for the current item - always use rounded corners
         if (i == self.selectedIndex) {
@@ -139,13 +142,13 @@ static const CGFloat kSelectionPadding = 6.0;
             }
             
             NSDictionary *initialAttrs = @{
-                NSFontAttributeName: [NSFont boldSystemFontOfSize:32],
+                NSFontAttributeName: [NSFont boldSystemFontOfSize:32 * iconSize / kIconSize],
                 NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.15 alpha:1.0]
             };
             
             NSSize initialSize = [initial sizeWithAttributes:initialAttrs];
-            NSPoint initialPoint = NSMakePoint(x + (kIconSize - initialSize.width) / 2,
-                                               iconY + (kIconSize - initialSize.height) / 2);
+            NSPoint initialPoint = NSMakePoint(x + (iconSize - initialSize.width) / 2,
+                                               iconY + (iconSize - initialSize.height) / 2);
             [initial drawAtPoint:initialPoint withAttributes:initialAttrs];
         }
     }
@@ -154,10 +157,6 @@ static const CGFloat kSelectionPadding = 6.0;
     if (self.selectedIndex >= 0 && self.selectedIndex < count) {
         NSString *selectedTitle = [self.titles objectAtIndex:self.selectedIndex];
         
-        // Truncate if too long
-        if ([selectedTitle length] > 40) {
-            selectedTitle = [[selectedTitle substringToIndex:37] stringByAppendingString:@"..."];
-        }
         if (self.selectedIndex < (NSInteger)[self.minimized count] &&
             [[self.minimized objectAtIndex:self.selectedIndex] boolValue]) {
             selectedTitle = [selectedTitle stringByAppendingString:@" (minimized)"];
@@ -167,11 +166,13 @@ static const CGFloat kSelectionPadding = 6.0;
             NSFontAttributeName: [NSFont systemFontOfSize:14],
             NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.15 alpha:1.0]
         };
-        
-        NSSize titleSize = [selectedTitle sizeWithAttributes:titleAttrs];
-        NSPoint titlePoint = NSMakePoint((self.bounds.size.width - titleSize.width) / 2,
-                                         kPadding);
-        [selectedTitle drawAtPoint:titlePoint withAttributes:titleAttrs];
+        // A title wider than the panel loses its middle to an ellipsis, so
+        // its start and a "(minimized)" at its end both stay readable.
+        NSString *shownTitle = URSStringTruncatedInMiddle(selectedTitle, titleAttrs,
+                                                          NSWidth(self.bounds) - 2 * kPadding);
+        NSSize titleSize = [shownTitle sizeWithAttributes:titleAttrs];
+        [shownTitle drawAtPoint:NSMakePoint(floor((NSWidth(self.bounds) - titleSize.width) / 2), kPadding)
+                 withAttributes:titleAttrs];
     }
 }
 
@@ -285,20 +286,14 @@ static const CGFloat kSelectionPadding = 6.0;
     // panel is half as large as its contents and clips them.
     CGFloat scale = [self userSpaceScaleFactor];
     
-    // Calculate required window size
-    CGFloat totalIconWidth = count * kIconSize + (count - 1) * kIconSpacing;
-    CGFloat windowWidth = totalIconWidth + 2 * kPadding + 2 * kSelectionPadding;
-    CGFloat windowHeight = kPadding * 2 + kIconSize + kTitleHeight + kSelectionPadding * 2 + 8;
-    
     // Limit to reasonable max width.  The screen frame is in device pixels, so
     // it has to be brought back to points before it can bound this layout.
     CGFloat maxWidth = MIN(800, NSWidth(_screenFrame) / scale - 2 * kPadding);
-    if (windowWidth > maxWidth) {
-        windowWidth = maxWidth;
-    }
-    if (windowWidth < 400) {
-        windowWidth = 400;
-    }
+    URSSwitcherListLayout *layout = [URSSwitcherListLayout layoutForCount:(NSUInteger)count
+                                                            selectedIndex:(NSUInteger)MAX(index, 0)
+                                                            maxPanelWidth:maxWidth];
+    CGFloat windowWidth = layout.panelWidth;
+    CGFloat windowHeight = kPadding * 2 + kIconSize + kTitleHeight + kSelectionPadding * 2 + 8;
     
     // Re-place the panel for its new size
     [self setFrame:[self frameForSize:NSMakeSize(windowWidth * scale,
@@ -312,6 +307,7 @@ static const CGFloat kSelectionPadding = 6.0;
     view.icons = icons;  // May be nil for fallback to letter icons
     view.minimized = minimized;
     view.selectedIndex = index;
+    view.layout = layout;
     
     // Check if compositing is active to determine whether to use rounded corners
     // Import the compositing manager header at the top if needed
