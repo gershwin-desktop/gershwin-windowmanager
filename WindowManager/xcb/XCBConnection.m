@@ -3401,8 +3401,8 @@ static XCBConnection *sharedInstance;
 
         clientWindow = [frame childWindowForKey:ClientWindow];
 
-        if ([clientWindow close])
-            [frame setNeedDestroy:YES];
+        // Marked as going only when destroyed: the client may refuse.
+        [clientWindow close];
 
         frame = nil;
         window = nil;

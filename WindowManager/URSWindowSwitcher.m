@@ -1183,11 +1183,10 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
             URSWindowEntry *entry = [self.windowEntries objectAtIndex:i];
             XCBFrame *frame = entry.frame;
             XCBWindow *client = [frame childWindowForKey:ClientWindow];
-            // As the title bar's close button: the frame is marked as going
-            // only once the client was asked to close.
-            if (client && [client canClose] && [client close]) {
-                [frame setNeedDestroy:YES];
-            } else {
+            // The frame is not marked as going: the application may still
+            // ask the user and keep the window, which must then stay a
+            // window to switch to.  Its destruction marks it.
+            if (!(client && [client canClose] && [client close])) {
                 refused = YES;
             }
         }];

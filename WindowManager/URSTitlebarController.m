@@ -353,9 +353,11 @@ static const NSTimeInterval URSZoomAnimationDuration = 0.22;
 
         switch (button) {
             case GSThemeTitleBarButtonClose:
-                if (clientWindow && [clientWindow close]) {
-                    [frame setNeedDestroy:YES];
-                }
+                // Not marked as going until it is destroyed: an application
+                // that asks to save and is told Cancel keeps the window, and
+                // a frame marked as going is left out of Alt-Tab and the
+                // overview for good.
+                [clientWindow close];
                 break;
 
             case GSThemeTitleBarButtonMiniaturize:
