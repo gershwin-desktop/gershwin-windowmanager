@@ -23,9 +23,11 @@
 
 // minimized: NSNumber BOOLs, one per window in switcher order.
 // applications: the WM_CLASS class of each, NSNull for none; with none a
-// window is its own application.  skipsMinimized is YES where minimized
-// windows are not shown (the flow), so the choice never lands on one there
-// while another is left.  nil for a role that is no action.
+// window is its own application.  After minimizing or hiding, the choice
+// goes to a window still shown while one is left.  After closing, it goes
+// to the neighbor; skipsMinimized is YES where minimized windows are not
+// shown (the flow), so it never lands on one there while another is left.
+// nil for a role that is no action.
 + (instancetype)planForAction:(URSKeyRole)action
                   chosenIndex:(NSUInteger)chosen
                     minimized:(NSArray *)minimized

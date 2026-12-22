@@ -67,6 +67,15 @@ int main(void)
   p = plan(URSKeyRoleMinimizeWindow, 0, @[ @NO, @YES, @NO ], @[ @"A", @"B", @"C" ], YES);
   PASS(p.chosenIndex == 2, "in the flow the choice passes over windows minimized before");
 
+  p = plan(URSKeyRoleMinimizeWindow, 0, @[ @NO, @YES, @NO ], @[ @"A", @"B", @"C" ], NO);
+  PASS(p.chosenIndex == 2, "in the list too the choice passes over minimized windows to a shown one");
+
+  p = plan(URSKeyRoleHideApplication, 0, @[ @NO, @NO, @YES, @NO ], @[ @"A", @"A", @"B", @"C" ], NO);
+  PASS(p.chosenIndex == 3, "after hiding, the choice goes to a shown window of another application");
+
+  p = plan(URSKeyRoleHideApplication, 0, @[ @NO, @YES ], @[ @"A", @"B" ], NO);
+  PASS(p.chosenIndex == 1, "with only minimized windows left, one of them is chosen");
+
   p = plan(URSKeyRoleMinimizeWindow, 1, @[ @NO, @YES, @NO ], @[ @"A", @"B", @"C" ], NO);
   PASS_EQUAL(p.minimizedIndexes, [NSIndexSet indexSet], "a window already minimized is not minimized again");
   PASS(p.chosenIndex == 1, "and the choice stays on it");

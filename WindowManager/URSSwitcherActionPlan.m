@@ -92,7 +92,9 @@ static NSUInteger URSFirstChoice(NSArray *candidates, NSIndexSet *excluded,
             for (NSUInteger step = 1; step < count; step++) {
                 [candidates addObject:@((chosen + step) % count)];
             }
-            NSUInteger next = URSFirstChoice(candidates, affected, minimized, skipsMinimized);
+            // A window just put away is not where the next key should
+            // act, nor one put away before while a shown one is left.
+            NSUInteger next = URSFirstChoice(candidates, affected, minimized, YES);
             if (next != NSNotFound) {
                 plan.chosenIndex = next;
             }
