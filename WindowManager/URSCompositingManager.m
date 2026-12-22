@@ -5045,7 +5045,22 @@ static const double URSProjectiveEdgeMargin = 0.25;
     
     NSUInteger num_windows = [self.windowStackingOrder count];
 
-    // OPTIMIZATION: Clip ALL rendering into rootBuffer to the damage region.
+    // The pass repaints the bounding box of the damage, not just the damage
+    // region: each window below is composited across the box (paintRect), so
+    // the desktop and the windows under it have to be refreshed across the
+    // same box.  A translucent window (an application's menu bar) was
+    // otherwise blended once more over its own pixels of the last pass where
+    // the box reaches past the region, and came out lighter there: closing a
+    // menu (its item plus its menu, an L-shaped damage) left a band of
+    // another shade across the bar.
+    xcb_xfixes_region_t boxRegion = XCB_NONE;
+    if (region != XCB_NONE) {
+        boxRegion = xcb_generate_id(conn);
+        xcb_xfixes_create_region(conn, boxRegion, 1, &bounds);
+        region = boxRegion;
+    }
+
+    // OPTIMIZATION: Clip ALL rendering into rootBuffer to the damage box.
     // The X server clips every subsequent fill/composite that targets
     // rootBuffer, so the background fill, window composites and shadow strips
     // only touch pixels that actually changed.  Undamaged areas of the
@@ -5072,8 +5087,8 @@ static const double URSProjectiveEdgeMargin = 0.25;
     // drawn multiple times").  As windows are repainted we union their window
     // rect into this region, so the shadow of a window that overlaps a
     // repainted lower window is repainted over that window's fresh content.
-    // This is the precise region; a bounding box would over-cover and
-    // reintroduce the double-shadow artifact in the box corners.
+    // It starts as the damage box, which the background fill below erases
+    // whole, so shadows in the box corners are painted over fresh pixels.
     xcb_xfixes_region_t freshRegion = XCB_NONE;
     if (region != XCB_NONE) {
         freshRegion = xcb_generate_id(conn);
@@ -5417,6 +5432,9 @@ static const double URSProjectiveEdgeMargin = 0.25;
         self.paintIntoPendingPresent = NO;
         if (self.presentAvailable && self.presentPixmap0 != XCB_NONE) {
             [self copyIntoPendingPresent:region];
+            if (boxRegion != XCB_NONE) {
+                xcb_xfixes_destroy_region(conn, boxRegion);
+            }
             URS_PROFILE_END(paintAll);
             return;
         }
@@ -5524,6 +5542,9 @@ static const double URSProjectiveEdgeMargin = 0.25;
         [self.connection flush];
     }
 
+    if (boxRegion != XCB_NONE) {
+        xcb_xfixes_destroy_region(conn, boxRegion);
+    }
     // NSLog(@"[CompositingManager] paintAll: painted %lu windows", (unsigned long)num_windows);
     URS_PROFILE_END(paintAll);
 }

@@ -62,6 +62,10 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
 - A window made override-redirect after it was created (GNUstep creates
   every window managed) is taken for one when it is shown, without a shadow:
   `gnustep-tests test-lateoverride` (needs a live X server, `DISPLAY` set).
+- A translucent window (an application's menu bar) looks the same wherever
+  a paint pass reaches it, also where only the bounding box of an L-shaped
+  damage does: `gnustep-tests test-translucentrepaint` (needs a live X
+  server with no compositor running, `DISPLAY` set).
 - `test/` is a manual app (KillTest.app), not part of the automated suite.
 
 ## Branching
