@@ -25,5 +25,8 @@
 
 // The unshifted keysym the key sends, XCB_NO_SYMBOL for none.
 - (xcb_keysym_t)keysymForKeycode:(xcb_keycode_t)keycode;
+// The keysym it sends with Shift held, or the unshifted one for a key that
+// sends the same either way.
+- (xcb_keysym_t)shiftedKeysymForKeycode:(xcb_keycode_t)keycode;
 
 @end

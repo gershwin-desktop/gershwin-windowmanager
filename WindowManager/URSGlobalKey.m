@@ -19,6 +19,7 @@ static const uint16_t URSLockMasks[] = {
 @property (assign, nonatomic) xcb_window_t root;
 @property (readwrite, assign, nonatomic) xcb_keycode_t keycode;
 @property (strong, nonatomic) NSDictionary *keysymsByKeycode;
+@property (strong, nonatomic) NSDictionary *shiftedKeysymsByKeycode;
 @end
 
 @implementation URSGlobalKey
@@ -46,17 +47,28 @@ static const uint16_t URSLockMasks[] = {
     xcb_keysym_t *keysyms = xcb_get_keyboard_mapping_keysyms(reply);
     int length = xcb_get_keyboard_mapping_keysyms_length(reply);
     NSMutableDictionary *map = [NSMutableDictionary dictionary];
+    NSMutableDictionary *shifted = [NSMutableDictionary dictionary];
     for (int i = 0; i < length; i += reply->keysyms_per_keycode) {
+        NSNumber *keycode = @(setup->min_keycode + i / reply->keysyms_per_keycode);
         if (keysyms[i] != XCB_NO_SYMBOL) {
-            map[@(setup->min_keycode + i / reply->keysyms_per_keycode)] = @(keysyms[i]);
+            map[keycode] = @(keysyms[i]);
+        }
+        if (reply->keysyms_per_keycode > 1 && keysyms[i + 1] != XCB_NO_SYMBOL) {
+            shifted[keycode] = @(keysyms[i + 1]);
         }
     }
     free(reply);
     self.keysymsByKeycode = map;
+    self.shiftedKeysymsByKeycode = shifted;
 }
 
 - (xcb_keysym_t)keysymForKeycode:(xcb_keycode_t)keycode {
     return [self.keysymsByKeycode[@(keycode)] unsignedIntValue];
+}
+
+- (xcb_keysym_t)shiftedKeysymForKeycode:(xcb_keycode_t)keycode {
+    NSNumber *shifted = self.shiftedKeysymsByKeycode[@(keycode)];
+    return shifted ? [shifted unsignedIntValue] : [self keysymForKeycode:keycode];
 }
 
 - (BOOL)grabKeyNamed:(NSString *)keyName setting:(NSString *)settingName {

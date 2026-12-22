@@ -7,6 +7,9 @@
 #import "URSOverviewController.h"
 #import "URSOverviewLayout.h"
 #import "URSOverviewTitleLabel.h"
+#import "URSOverviewFindField.h"
+#import "URSWindowFindFilter.h"
+#import "URSSwitcherKeys.h"
 #import "URSGlobalKey.h"
 #import "URSHotCorner.h"
 #import "URSPresentationTransition.h"
@@ -33,9 +36,19 @@ static NSString * const URSOverviewUtilityWindowsKeep = @"keep";
 
 static const NSTimeInterval URSOverviewTransitionDuration = 0.3;
 static const double URSOverviewBackdropDimming = 0.5;
+// Windows found by typing glide to their new places a little quicker than
+// the overview opens, so typing never waits for them.
+static const NSTimeInterval URSOverviewRefilterDuration = 0.2;
 
 @interface URSOverviewItem : URSScreenWindow
 @property (assign, nonatomic) NSRect slot;
+@property (copy, nonatomic) NSString *application;
+// Kept by the typed text; the others fade out where they stand.
+@property (assign, nonatomic) BOOL matches;
+// Where the item was and how visible (0..1) when the typed text last
+// changed, so it glides from there instead of jumping.
+@property (assign, nonatomic) NSRect fromSlot;
+@property (assign, nonatomic) double fromVisibility;
 @end
 
 @implementation URSOverviewItem
@@ -65,6 +78,12 @@ static const double URSOverviewBackdropDimming = 0.5;
 @property (assign, nonatomic) BOOL open;
 @property (strong, nonatomic) URSPresentationTransition *transition;
 @property (strong, nonatomic) URSOverviewTitleLabel *titleLabel;
+// The items top of the stack first, the order matches are chosen in.
+@property (strong, nonatomic) NSArray *orderedItems;
+@property (copy, nonatomic) NSString *findText;
+@property (strong, nonatomic) URSOverviewFindField *findField;
+// From the places before the typed text last changed (0) to the new ones (1).
+@property (strong, nonatomic) URSPresentationTransition *refilter;
 @end
 
 @implementation URSOverviewController
@@ -92,6 +111,9 @@ static const double URSOverviewBackdropDimming = 0.5;
         _transition = [[URSPresentationTransition alloc] initWithDuration:URSOverviewTransitionDuration
                                                                     target:self
                                                               closedAction:@selector(transitionClosed:)];
+        _refilter = [[URSPresentationTransition alloc] initWithDuration:URSOverviewRefilterDuration
+                                                                 target:nil
+                                                           closedAction:NULL];
     }
     return self;
 }
@@ -107,6 +129,7 @@ static const double URSOverviewBackdropDimming = 0.5;
         return;
     }
     self.transition.compositingManager = self.compositingManager;
+    self.refilter.compositingManager = self.compositingManager;
     self.toggleKey = [[URSGlobalKey alloc] initWithConnection:self.connection];
     [self.toggleKey grabKeyNamed:[defaults stringForKey:URSOverviewKeyKey]
                          setting:URSOverviewKeyKey];
@@ -139,19 +162,34 @@ static const double URSOverviewBackdropDimming = 0.5;
     }
 }
 
-- (void)layOutItems:(NSArray *)items {
+- (NSRect)screenArea {
     XCBScreen *screen = [[self.connection screens] objectAtIndex:0];
-    NSRect area = NSMakeRect(0, 0, [screen width], [screen height]);
-    // Room around the windows scales with the screen, like the windows do.
-    CGFloat shortSide = MIN(NSWidth(area), NSHeight(area));
-    CGFloat margin = round(shortSide * 0.04);
-    CGFloat spacing = round(shortSide * 0.025);
+    return NSMakeRect(0, 0, [screen width], [screen height]);
+}
+
+// Room around the windows scales with the screen, like the windows do.
+- (CGFloat)margin {
+    NSRect area = [self screenArea];
+    return round(MIN(NSWidth(area), NSHeight(area)) * 0.04);
+}
+
+- (void)layOutItems:(NSArray *)items {
+    NSRect area = [self screenArea];
+    CGFloat margin = [self margin];
+    CGFloat spacing = round(MIN(NSWidth(area), NSHeight(area)) * 0.025);
+    NSRect slotArea = NSInsetRect(area, margin, margin);
+    if ([self.findText length] > 0 && self.findField) {
+        // The windows make room under the find field rather than lie under it.
+        CGFloat fieldRoom = [self.findField heightInPixels] + margin * 0.5;
+        slotArea.origin.y += fieldRoom;
+        slotArea.size.height = MAX(1.0, NSHeight(slotArea) - fieldRoom);
+    }
     NSMutableArray *rects = [NSMutableArray array];
     for (URSOverviewItem *item in items) {
         [rects addObject:[NSValue valueWithRect:item.windowRect]];
     }
     NSArray *slots = [URSOverviewLayout slotsForWindowRects:rects
-                                                     inArea:NSInsetRect(area, margin, margin)
+                                                     inArea:slotArea
                                                     spacing:spacing];
     for (NSUInteger i = 0; i < [items count]; i++) {
         [[items objectAtIndex:i] setSlot:[[slots objectAtIndex:i] rectValue]];
@@ -202,6 +240,8 @@ static const double URSOverviewBackdropDimming = 0.5;
             return;
         }
         self.open = YES;
+        // The search belonged to the overview being closed.
+        [self setFindTextAndRefilter:nil];
         [self.transition runTo:1.0];
         return;
     }
@@ -211,12 +251,19 @@ static const double URSOverviewBackdropDimming = 0.5;
     if ([items count] == 0 || ![self grabInput]) {
         return;
     }
+    self.findText = nil;
     [self layOutItems:items];
     NSMutableDictionary *byFrame = [NSMutableDictionary dictionary];
     for (URSOverviewItem *item in items) {
         byFrame[@([item.frame window])] = item;
+        item.application = [self.windowSwitcher applicationForFrame:item.frame];
+        item.matches = YES;
+        item.fromSlot = item.slot;
+        item.fromVisibility = 1.0;
     }
     self.items = byFrame;
+    self.orderedItems = [[items reverseObjectEnumerator] allObjects];
+    [self.refilter jumpTo:1.0];
     self.dockWindows = [URSScreenWindow dockWindowsOfConnection:self.connection];
     self.utilityPanelWindows = [URSScreenWindow utilityPanelsOfConnection:self.connection];
     self.floatingWindows = [URSScreenWindow floatingWindowsOfConnection:self.connection];
@@ -234,6 +281,7 @@ static const double URSOverviewBackdropDimming = 0.5;
     self.open = NO;
     [self releaseInput];
     [self.titleLabel hide];
+    [self.findField hide];
     // The window may have closed while the overview was open.
     if (frame && [self.connection windowForXCBId:[frame window]] != frame) {
         frame = nil;
@@ -247,6 +295,8 @@ static const double URSOverviewBackdropDimming = 0.5;
 
 - (void)transitionClosed:(URSPresentationTransition *)transition {
     self.items = nil;
+    self.orderedItems = nil;
+    self.findText = nil;
     self.dockWindows = nil;
     self.utilityPanelWindows = nil;
     self.floatingWindows = nil;
@@ -263,11 +313,23 @@ static const double URSOverviewBackdropDimming = 0.5;
     if (!item) {
         return NO;
     }
-    *paintRect = URSInterpolateRect(windowRect, item.slot, [self.transition progress]);
+    NSRect slot = URSInterpolateRect(item.fromSlot, item.slot, [self.refilter progress]);
+    *paintRect = URSInterpolateRect(windowRect, slot, [self.transition progress]);
     return YES;
 }
 
+- (double)visibilityOfItem:(URSOverviewItem *)item {
+    double target = item.matches ? 1.0 : 0.0;
+    return item.fromVisibility + (target - item.fromVisibility) * [self.refilter progress];
+}
+
 - (double)opacityForWindow:(xcb_window_t)windowId {
+    URSOverviewItem *item = self.items[@(windowId)];
+    if (item) {
+        // A window the typed text left out comes back as the overview
+        // closes, at its own place, like the Menu bar and the Dock.
+        return 1.0 - (1.0 - [self visibilityOfItem:item]) * [self.transition progress];
+    }
     // Palettes fade with the Menu bar and Dock: hidden from the overview's
     // own scene without ever being unmapped, so they reappear exactly as
     // they were - including mid-fade, if a document is picked before the
@@ -289,14 +351,14 @@ static const double URSOverviewBackdropDimming = 0.5;
 }
 
 - (BOOL)isAnimating {
-    return [self.transition isAnimating];
+    return [self.transition isAnimating] || [self.refilter isAnimating];
 }
 
 #pragma mark - Selection
 
 - (URSOverviewItem *)itemAtX:(int16_t)x y:(int16_t)y {
     for (URSOverviewItem *item in [self.items allValues]) {
-        if (NSPointInRect(NSMakePoint(x, y), item.slot)) {
+        if (item.matches && NSPointInRect(NSMakePoint(x, y), item.slot)) {
             return item;
         }
     }
@@ -325,6 +387,9 @@ static const double URSOverviewBackdropDimming = 0.5;
     URSOverviewItem *best = nil;
     double bestScore = INFINITY;
     for (URSOverviewItem *item in [self.items allValues]) {
+        if (!item.matches) {
+            continue;
+        }
         double dx = NSMidX(item.slot) - origin.x;
         double dy = NSMidY(item.slot) - origin.y;
         double ahead, aside;
@@ -351,7 +416,7 @@ static const double URSOverviewBackdropDimming = 0.5;
         // Start from the window in front, where the eye was.
         URSOverviewItem *front = self.items[@(self.focusManager.lastFocusedWindowId)];
         if (!front) {
-            for (URSOverviewItem *item in [self.items allValues]) {
+            for (URSOverviewItem *item in self.orderedItems) {
                 if ([[item.frame childWindowForKey:ClientWindow] window]
                     == self.focusManager.lastFocusedWindowId) {
                     front = item;
@@ -359,7 +424,16 @@ static const double URSOverviewBackdropDimming = 0.5;
                 }
             }
         }
-        [self select:front ?: [[self.items allValues] firstObject]];
+        if (!front.matches) {
+            front = nil;
+            for (URSOverviewItem *item in self.orderedItems) {
+                if (item.matches) {
+                    front = item;
+                    break;
+                }
+            }
+        }
+        [self select:front];
         return;
     }
     URSOverviewItem *next = [self itemFrom:self.selectedItem inDirection:arrow];
@@ -379,25 +453,109 @@ static const double URSOverviewBackdropDimming = 0.5;
         return NO;
     }
     xcb_keysym_t keysym = [self.toggleKey keysymForKeycode:event->detail];
-    switch (keysym) {
-        case XK_Escape:
-            [self closeActivating:nil];
+    switch ([URSSwitcherKeys roleOfKeysym:keysym inState:URSKeyInputOverview findText:self.findText]) {
+        case URSKeyRoleCancel:
+            if ([URSWindowFindFilter escapeClosesWithText:self.findText]) {
+                [self closeActivating:nil];
+            } else {
+                [self setFindTextAndRefilter:nil];
+            }
             break;
-        case XK_Return:
-        case XK_KP_Enter:
-        case XK_space:
-            [self closeActivating:self.selectedItem.frame];
+        case URSKeyRolePick:
+            if ([URSWindowFindFilter returnClosesWithText:self.findText matches:[self matchingIndexes]]) {
+                [self closeActivating:self.selectedItem.frame];
+            }
             break;
-        case XK_Left:
-        case XK_Right:
-        case XK_Up:
-        case XK_Down:
+        case URSKeyRoleMove:
             [self moveSelection:keysym];
             break;
+        case URSKeyRoleDeleteBackward:
+            [self setFindTextAndRefilter:[URSWindowFindFilter textByDeletingBackward:self.findText]];
+            break;
+        case URSKeyRoleType: {
+            // Shift picks the second column; Alt and Control keys never get
+            // here as text, so a shortcut typed by habit does not search.
+            if (event->state & (XCB_MOD_MASK_CONTROL | XCB_MOD_MASK_1)) {
+                break;
+            }
+            BOOL shifted = (event->state & XCB_MOD_MASK_SHIFT) != 0;
+            xcb_keysym_t typed = shifted ? [self.toggleKey shiftedKeysymForKeycode:event->detail] : keysym;
+            NSString *text = [URSSwitcherKeys textOfKeysym:typed];
+            if (text) {
+                [self setFindTextAndRefilter:[URSWindowFindFilter text:self.findText byTyping:text]];
+            }
+            break;
+        }
         default:
             break;
     }
     return YES;
+}
+
+#pragma mark - Type to find
+
+- (NSIndexSet *)matchingIndexes {
+    NSMutableArray *titles = [NSMutableArray array];
+    NSMutableArray *applications = [NSMutableArray array];
+    for (URSOverviewItem *item in self.orderedItems) {
+        [titles addObject:item.title ?: (id)[NSNull null]];
+        [applications addObject:item.application ?: (id)[NSNull null]];
+    }
+    return [URSWindowFindFilter indexesOfWindowsWithTitles:titles
+                                              applications:applications
+                                              matchingText:self.findText];
+}
+
+- (void)setFindTextAndRefilter:(NSString *)text {
+    if ([text length] == 0) {
+        text = nil;
+    }
+    if (text == self.findText || [text isEqualToString:self.findText]) {
+        return;
+    }
+    self.findText = text;
+    if (!self.orderedItems) {
+        return;
+    }
+    if (text) {
+        if (!self.findField) {
+            self.findField = [[URSOverviewFindField alloc] init];
+        }
+        NSRect top = NSInsetRect([self screenArea], 0, [self margin] * 0.5);
+        [self.findField showText:text atTopOfArea:top];
+    } else {
+        [self.findField hide];
+    }
+
+    // Every item glides on from wherever it is now.
+    NSIndexSet *matches = [self matchingIndexes];
+    NSMutableArray *kept = [NSMutableArray array];
+    for (NSUInteger i = 0; i < [self.orderedItems count]; i++) {
+        URSOverviewItem *item = [self.orderedItems objectAtIndex:i];
+        item.fromSlot = URSInterpolateRect(item.fromSlot, item.slot, [self.refilter progress]);
+        item.fromVisibility = [self visibilityOfItem:item];
+        item.matches = [matches containsIndex:i];
+        if (item.matches) {
+            [kept insertObject:item atIndex:0];
+        }
+    }
+    // The layout code is handed the kept windows bottom to top, as at opening.
+    [self layOutItems:kept];
+    [self.refilter jumpTo:0.0];
+    [self.refilter runTo:1.0];
+
+    URSOverviewItem *selected = self.selectedItem;
+    NSUInteger selectedIndex = selected ? [self.orderedItems indexOfObject:selected] : NSNotFound;
+    if (text) {
+        selectedIndex = [URSWindowFindFilter selectionAfterFilteringWithSelected:selectedIndex
+                                                                         matches:matches];
+    }
+    URSOverviewItem *next = selectedIndex == NSNotFound ? nil : [self.orderedItems objectAtIndex:selectedIndex];
+    // Selected again even when unchanged: its slot moved, and the title
+    // goes with it, or goes away when nothing is left.
+    self.selectedItem = nil;
+    [self.titleLabel hide];
+    [self select:next];
 }
 
 - (BOOL)handleKeyRelease:(xcb_key_release_event_t *)event {

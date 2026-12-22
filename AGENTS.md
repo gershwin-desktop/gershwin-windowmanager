@@ -32,7 +32,7 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
 - Window overview layout: `gnustep-tests test-overview` (headless).
 - Alt-Tab flow layout: `gnustep-tests test-flowswitch` (headless).
 - Alt-Tab deck layout: `gnustep-tests test-deck` (headless).
-- Actions while switching (Q/W close, M minimize, H hide) and which keys are taken in which state: `gnustep-tests test-switcheractions` (headless).
+- Actions while switching (Q/W close, M minimize, H hide), type to find in the overview, and which keys are taken in which state: `gnustep-tests test-switcheractions` (headless).
 - Application source directory lookup (APP_NAME): `gnustep-tests test-sourcedir` (headless).
 - _GNUSTEP_FRAME_OFFSETS for the final compositing decision: `gnustep-tests test-frameoffsets` (headless).
 - Flip side layout, plan and orphans: `gnustep-tests test-flipside` (headless).

@@ -65,6 +65,8 @@ WindowManager/
 ├── URSOverviewController.h/m       Window overview: input, selection
 ├── URSOverviewLayout.h/m           Window overview layout (pure geometry)
 ├── URSOverviewTitleLabel.h/m       Title of the window under the pointer
+├── URSOverviewFindField.h/m        Typed text of type to find in the overview
+├── URSWindowFindFilter.h/m         Which windows the typed text keeps (pure logic)
 ├── URSShowDesktopController.h/m    Show Desktop: windows to the edges, slivers
 ├── URSShowDesktopLayout.h/m        Show Desktop layout (pure geometry)
 ├── URSGlobalKey.h/m                A key grabbed on the root window
