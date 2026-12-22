@@ -17,13 +17,24 @@
 #import "URSOverviewTitleLabel.h"
 #import <GNUstepGUI/GSDisplayServer.h>
 
-// Constants for the switcher appearance; the icon row's own come from
-// URSSwitcherListLayout.
-static const CGFloat kIconSize = 48.0;
-static const CGFloat kPadding = 24.0;
+// Constants for the switcher appearance.  The icon size, the highlight's
+// padding and the panel's edge padding are the icon row's
+// (URSSwitcherListLayout), so the highlight keeps the same distance to
+// every edge of the panel.
 static const CGFloat kCornerRadius = 22.0;
+static const CGFloat kSelectionCornerRadius = 8.0;
+static const CGFloat kPlaceholderCornerRadius = 12.0;
 static const CGFloat kTitleHeight = 20.0;
-static const CGFloat kSelectionPadding = 6.0;
+// Between the highlight and the title under it, the 8 px the desktop
+// leaves between a control and its label.
+static const CGFloat kTitleGap = 8.0;
+// The panel never grows wider than this, however wide the screen.
+static const CGFloat kMaxPanelWidth = 800.0;
+
+// The title's font: the 13 pt system font a label of the desktop uses.
+static NSFont *URSSwitcherTitleFont(void) {
+    return [NSFont systemFontOfSize:13.0];
+}
 
 #pragma mark - URSWindowSwitcherOverlayView
 
@@ -74,8 +85,12 @@ static const CGFloat kSelectionPadding = 6.0;
     [backgroundPath stroke];
     
     // Icons smaller than full size stay centered on the row of full ones.
+    // The highlight around a full size icon stands kTitleGap above the
+    // title and the panel's padding below its top, as far as it stands
+    // from its sides.
     CGFloat iconSize = self.layout.iconSize;
-    CGFloat iconY = kPadding + kTitleHeight + 8 + (kIconSize - iconSize) / 2.0;
+    CGFloat iconY = URSSwitcherListPadding + kTitleHeight + kTitleGap +
+        URSSwitcherListSelectionPadding + floor((URSSwitcherListIconSize - iconSize) / 2.0);
     NSRange shown = self.layout.shownRange;
 
     // Draw each icon slot
@@ -85,10 +100,11 @@ static const CGFloat kSelectionPadding = 6.0;
         
         // Draw selection highlight for the current item - always use rounded corners
         if (i == self.selectedIndex) {
-            NSRect selectionRect = NSInsetRect(iconRect, -kSelectionPadding, -kSelectionPadding);
+            NSRect selectionRect = NSInsetRect(iconRect, -URSSwitcherListSelectionPadding,
+                                               -URSSwitcherListSelectionPadding);
             NSBezierPath *selectionPath = [NSBezierPath bezierPathWithRoundedRect:selectionRect
-                                                                          xRadius:8.0
-                                                                          yRadius:8.0];
+                                                                          xRadius:kSelectionCornerRadius
+                                                                          yRadius:kSelectionCornerRadius];
             [[NSColor colorWithCalibratedWhite:0.35 alpha:0.6] set];
             [selectionPath fill];
             
@@ -122,8 +138,8 @@ static const CGFloat kSelectionPadding = 6.0;
         } else {
             // Fallback: Draw a placeholder icon with app initial (as before)
             NSBezierPath *iconPath = [NSBezierPath bezierPathWithRoundedRect:iconRect
-                                                                     xRadius:12.0
-                                                                     yRadius:12.0];
+                                                                     xRadius:kPlaceholderCornerRadius
+                                                                     yRadius:kPlaceholderCornerRadius];
             
             // Generate a color based on the title
             NSString *title = [self.titles objectAtIndex:i];
@@ -142,7 +158,7 @@ static const CGFloat kSelectionPadding = 6.0;
             }
             
             NSDictionary *initialAttrs = @{
-                NSFontAttributeName: [NSFont boldSystemFontOfSize:32 * iconSize / kIconSize],
+                NSFontAttributeName: [NSFont boldSystemFontOfSize:32 * iconSize / URSSwitcherListIconSize],
                 NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.15 alpha:1.0]
             };
             
@@ -163,15 +179,16 @@ static const CGFloat kSelectionPadding = 6.0;
         }
         
         NSDictionary *titleAttrs = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:14],
+            NSFontAttributeName: URSSwitcherTitleFont(),
             NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.15 alpha:1.0]
         };
         // A title wider than the panel loses its middle to an ellipsis, so
         // its start and a "(minimized)" at its end both stay readable.
         NSString *shownTitle = URSStringTruncatedInMiddle(selectedTitle, titleAttrs,
-                                                          NSWidth(self.bounds) - 2 * kPadding);
+                                                          NSWidth(self.bounds) - 2 * URSSwitcherListPadding);
         NSSize titleSize = [shownTitle sizeWithAttributes:titleAttrs];
-        [shownTitle drawAtPoint:NSMakePoint(floor((NSWidth(self.bounds) - titleSize.width) / 2), kPadding)
+        [shownTitle drawAtPoint:NSMakePoint(floor((NSWidth(self.bounds) - titleSize.width) / 2),
+                                            URSSwitcherListPadding)
                  withAttributes:titleAttrs];
     }
 }
@@ -199,7 +216,7 @@ static const CGFloat kSelectionPadding = 6.0;
 
 - (instancetype)init {
     // Start with a reasonable default size
-    NSRect contentRect = NSMakeRect(0, 0, 400, 140);
+    NSRect contentRect = NSMakeRect(0, 0, URSSwitcherListMinPanelWidth, 140);
     
     self = [super initWithContentRect:contentRect
                             styleMask:NSBorderlessWindowMask
@@ -288,12 +305,14 @@ static const CGFloat kSelectionPadding = 6.0;
     
     // Limit to reasonable max width.  The screen frame is in device pixels, so
     // it has to be brought back to points before it can bound this layout.
-    CGFloat maxWidth = MIN(800, NSWidth(_screenFrame) / scale - 2 * kPadding);
+    CGFloat maxWidth = MIN(kMaxPanelWidth,
+                           NSWidth(_screenFrame) / scale - 2 * URSSwitcherListPadding);
     URSSwitcherListLayout *layout = [URSSwitcherListLayout layoutForCount:(NSUInteger)count
                                                             selectedIndex:(NSUInteger)MAX(index, 0)
                                                             maxPanelWidth:maxWidth];
     CGFloat windowWidth = layout.panelWidth;
-    CGFloat windowHeight = kPadding * 2 + kIconSize + kTitleHeight + kSelectionPadding * 2 + 8;
+    CGFloat windowHeight = URSSwitcherListPadding * 2 + URSSwitcherListIconSize + kTitleHeight +
+        URSSwitcherListSelectionPadding * 2 + kTitleGap;
     
     // Re-place the panel for its new size
     [self setFrame:[self frameForSize:NSMakeSize(windowWidth * scale,
