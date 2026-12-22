@@ -8,11 +8,14 @@
 #import "URSCompositingManager.h"
 #import <GNUstepGUI/GSDisplayServer.h>
 
-static const CGFloat URSFindFieldHeight = 36.0;
+// The panel is the text field and its inset on both sides: the field is
+// 22 px high, as every text field of the desktop.
+static const CGFloat URSFindFieldTextHeight = 22.0;
 static const CGFloat URSFindFieldMinWidth = 260.0;
 static const CGFloat URSFindFieldMaxWidth = 520.0;
 static const CGFloat URSFindFieldCornerRadius = 10.0;
 static const CGFloat URSFindFieldInset = 6.0;
+#define URSFindFieldHeight (URSFindFieldTextHeight + 2 * URSFindFieldInset)
 static const CGFloat URSFindFieldTextPadding = 8.0;
 
 @interface URSOverviewFindFieldView : NSView
@@ -26,7 +29,8 @@ static const CGFloat URSFindFieldTextPadding = 8.0;
     NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
     // The end is what was just typed, so that is the part kept in view.
     [style setLineBreakMode:NSLineBreakByTruncatingHead];
-    return @{ NSFontAttributeName: [NSFont systemFontOfSize:14.0],
+    // The 13 pt system font every text field of the desktop types in.
+    return @{ NSFontAttributeName: [NSFont systemFontOfSize:13.0],
               NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.15 alpha:1.0],
               NSParagraphStyleAttributeName: style };
 }
