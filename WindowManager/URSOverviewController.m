@@ -148,8 +148,17 @@ static const NSTimeInterval URSOverviewRefilterDuration = 0.2;
     self.toggleKey = nil;
 }
 
+- (URSKeyInputState)inputState {
+    if (self.open) {
+        return URSKeyInputOverview;
+    }
+    return self.windowSwitcher.isSwitching ? URSKeyInputSwitching : URSKeyInputIdle;
+}
+
 - (void)hotCornerHit:(URSHotCorner *)hotCorner {
-    [self toggle];
+    if ([URSSwitcherKeys overviewMayToggleInState:[self inputState]]) {
+        [self toggle];
+    }
 }
 
 #pragma mark - Opening and closing
@@ -446,7 +455,9 @@ static const NSTimeInterval URSOverviewRefilterDuration = 0.2;
 
 - (BOOL)handleKeyPress:(xcb_key_press_event_t *)event {
     if (self.toggleKey.keycode != 0 && event->detail == self.toggleKey.keycode) {
-        [self toggle];
+        if ([URSSwitcherKeys overviewMayToggleInState:[self inputState]]) {
+            [self toggle];
+        }
         return YES;
     }
     if (!self.open) {

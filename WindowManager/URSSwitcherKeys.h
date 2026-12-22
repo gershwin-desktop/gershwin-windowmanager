@@ -42,6 +42,11 @@ typedef NS_ENUM(NSInteger, URSKeyRole) {
 // never taken away.
 + (BOOL)keyboardGrabbedInState:(URSKeyInputState)state;
 
+// Whether the overview's key (or hot corner) opens or closes it.  Not while
+// Alt-Tab holds the keyboard: the overview would grab it too, and the
+// switcher ending on Alt's release would take the grab from both.
++ (BOOL)overviewMayToggleInState:(URSKeyInputState)state;
+
 // What the key (an X keysym, the one its key sends in the column the
 // modifiers pick) does.  findText is the overview's typed text, nil or
 // empty for none.

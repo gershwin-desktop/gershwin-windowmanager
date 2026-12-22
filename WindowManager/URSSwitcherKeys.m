@@ -16,6 +16,10 @@ static const uint32_t URSUnicodeKeysymBase = 0x01000000;
     return state != URSKeyInputIdle;
 }
 
++ (BOOL)overviewMayToggleInState:(URSKeyInputState)state {
+    return state != URSKeyInputSwitching;
+}
+
 + (URSKeyRole)switchingRoleOfKeysym:(uint32_t)keysym {
     switch (keysym) {
         case XK_Escape:

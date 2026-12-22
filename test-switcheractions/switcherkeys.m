@@ -41,6 +41,13 @@ int main(void)
   PASS([URSSwitcherKeys keyboardGrabbedInState: URSKeyInputOverview],
        "the keyboard is held while the overview is open");
 
+  PASS([URSSwitcherKeys overviewMayToggleInState: URSKeyInputIdle],
+       "the overview key opens the overview while nothing else is open");
+  PASS([URSSwitcherKeys overviewMayToggleInState: URSKeyInputOverview],
+       "and closes it while it is open");
+  PASS(![URSSwitcherKeys overviewMayToggleInState: URSKeyInputSwitching],
+       "but does nothing while Alt-Tab holds the keyboard");
+
   PASS(noneIdle(XK_q) && noneIdle(XK_w) && noneIdle(XK_m) && noneIdle(XK_h)
        && noneIdle(XK_a) && noneIdle(XK_BackSpace) && noneIdle(XK_Return)
        && noneIdle(XK_Escape) && noneIdle(XK_space),
