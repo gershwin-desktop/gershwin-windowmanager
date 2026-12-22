@@ -60,17 +60,10 @@ static NSUInteger URSFirstChoice(NSArray *candidates, NSIndexSet *excluded,
     switch (action) {
         case URSKeyRoleCloseWindow: {
             plan.closedIndexes = [NSIndexSet indexSetWithIndex:chosen];
-            // The window that slides into the closed one's place, else the
-            // one before it: the choice stays where the eye is.
-            NSMutableArray *candidates = [NSMutableArray array];
-            for (NSUInteger i = chosen + 1; i < count; i++) {
-                [candidates addObject:@(i)];
-            }
-            for (NSUInteger i = chosen; i > 0; i--) {
-                [candidates addObject:@(i - 1)];
-            }
-            NSUInteger next = URSFirstChoice(candidates, nil, minimized, skipsMinimized);
-            plan.chosenIndex = next == NSNotFound ? NSNotFound : (next > chosen ? next - 1 : next);
+            plan.chosenIndex = [self chosenIndexAfterWindowsLeft:plan.closedIndexes
+                                                     chosenIndex:chosen
+                                                       minimized:minimized
+                                                  skipsMinimized:skipsMinimized];
             break;
         }
         case URSKeyRoleMinimizeWindow:
@@ -109,6 +102,30 @@ static NSUInteger URSFirstChoice(NSArray *candidates, NSIndexSet *excluded,
             return nil;
     }
     return plan;
+}
+
++ (NSUInteger)chosenIndexAfterWindowsLeft:(NSIndexSet *)left
+                              chosenIndex:(NSUInteger)chosen
+                                minimized:(NSArray *)minimized
+                           skipsMinimized:(BOOL)skipsMinimized {
+    NSUInteger count = [minimized count];
+    NSUInteger next = chosen;
+    if (chosen >= count || [left containsIndex:chosen]) {
+        // The window that slides into the place of the one that went, else
+        // the one before it: the choice stays where the eye is.
+        NSMutableArray *candidates = [NSMutableArray array];
+        for (NSUInteger i = chosen + 1; i < count; i++) {
+            [candidates addObject:@(i)];
+        }
+        for (NSUInteger i = MIN(chosen, count); i > 0; i--) {
+            [candidates addObject:@(i - 1)];
+        }
+        next = URSFirstChoice(candidates, left, minimized, skipsMinimized);
+        if (next == NSNotFound) {
+            return NSNotFound;
+        }
+    }
+    return next - [left countOfIndexesInRange:NSMakeRange(0, next)];
 }
 
 + (NSNumber *)dialogFrameAfterCloseOfClients:(NSSet *)askedClients

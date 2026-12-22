@@ -105,6 +105,23 @@ int main(void)
   PASS(plan(URSKeyRoleCloseWindow, 5, noneMinimized(2), @[ @"A", @"B" ], NO) == nil,
        "a choice outside the list makes no plan");
 
+  /* Windows that exit while Alt-Tab is held. */
+  NSMutableIndexSet *gone = [NSMutableIndexSet indexSetWithIndex: 0];
+  [gone addIndex: 3];
+  PASS([URSSwitcherActionPlan chosenIndexAfterWindowsLeft: gone chosenIndex: 2
+                                                minimized: noneMinimized(5) skipsMinimized: NO] == 1,
+       "the chosen window stays chosen when others exit, at its new place");
+  PASS([URSSwitcherActionPlan chosenIndexAfterWindowsLeft: [NSIndexSet indexSetWithIndex: 2] chosenIndex: 2
+                                                minimized: noneMinimized(4) skipsMinimized: NO] == 2,
+       "when the chosen window exits, the one sliding into its place is chosen");
+  PASS([URSSwitcherActionPlan chosenIndexAfterWindowsLeft: gone chosenIndex: 3
+                                                minimized: noneMinimized(4) skipsMinimized: NO] == 1,
+       "when the last window exits, the one before it is chosen");
+  PASS([URSSwitcherActionPlan chosenIndexAfterWindowsLeft: [NSIndexSet indexSetWithIndexesInRange: NSMakeRange(0, 2)]
+                                              chosenIndex: 0
+                                                minimized: noneMinimized(2) skipsMinimized: NO] == NSNotFound,
+       "nothing is chosen when every window exited");
+
   /* Releasing Alt after Q on a window that asks whether to save: frames
    * 10, 11, 12 hold clients 100, 110, 120; frame 13 holds a dialog
    * transient for client 100, frame 14 one for client 110. */

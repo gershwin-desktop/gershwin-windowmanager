@@ -32,6 +32,15 @@
                  applications:(NSArray *)applications
                skipsMinimized:(BOOL)skipsMinimized;
 
+// Where the choice goes when the windows at left (indexes before) exited
+// while Alt-Tab is held: the chosen window keeps the choice at its new
+// index, else it goes as for a window closed with Q.  NSNotFound when no
+// window is left.
++ (NSUInteger)chosenIndexAfterWindowsLeft:(NSIndexSet *)left
+                              chosenIndex:(NSUInteger)chosen
+                                minimized:(NSArray *)minimized
+                           skipsMinimized:(BOOL)skipsMinimized;
+
 // Where the focus goes when Alt is released after windows were asked to
 // close (askedClients, client ids): an application that asks whether to
 // save opens a dialog transient for the window, and the question must not

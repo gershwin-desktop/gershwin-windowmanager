@@ -88,4 +88,9 @@ extern NSString * const URSWindowSwitcherStyleKey;
 // because no window is left.
 - (BOOL)performAction:(URSKeyRole)action;
 
+// Windows exited or opened while Alt-Tab is held: the list follows, the
+// choice staying on its window where it can.  Answers NO when the
+// switcher ended (or was not running) because no window is left.
+- (BOOL)windowListChanged;
+
 @end

@@ -36,6 +36,8 @@
 // The keyboard mapping changed (MappingNotify): the keys are read again so
 // a letter pressed while switching means what the new layout says.
 - (void)keyboardMappingChanged;
+// A window was mapped, unmapped or destroyed.
+- (void)windowListChanged;
 - (void)handleKeyPress:(xcb_key_press_event_t *)event;
 - (void)handleKeyRelease:(xcb_key_release_event_t *)event;
 

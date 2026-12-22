@@ -131,28 +131,8 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
             
             if (window && [window isKindOfClass:[XCBFrame class]]) {
                 XCBFrame *frame = (XCBFrame *)window;
-                
-                // Check if the frame has a titlebar (managed window)
-                XCBWindow *titlebarWindow = [frame childWindowForKey:TitleBar];
-                XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
-                // Palettes and floating windows (Stickies notes) are
-                // auxiliary, not documents to switch to, and are meant to
-                // stay out of the switcher entirely, the same way they are
-                // excluded from the F9 overview.
-                if ([URSWindowListFilter includesFrameNeedingDestroy:frame.needDestroy
-                                                          hasTitlebar:[titlebarWindow isKindOfClass:[XCBTitleBar class]]
-                                                       isUtilityPanel:[clientWindow isUtilityPanel]
-                                                     isFloatingWindow:[[EWMHService sharedInstanceWithConnection:self.connection]
-                                                                           clientDeclaresFloatingOrAboveLevel:clientWindow]]) {
-                    BOOL isMinimized = [self isWindowMinimized:frame];
-                    NSString *title = [self getTitleForFrame:frame];
-
-                    URSWindowEntry *entry = [[URSWindowEntry alloc] initWithFrame:frame
-                                                                     wasMinimized:isMinimized
-                                                                            title:title];
-                    // Fetch the app icon
-                    entry.icon = [self getIconForFrame:frame];
-                    [validEntries addObject:entry];
+                if ([self isSwitchableFrame:frame]) {
+                    [validEntries addObject:[self entryForFrame:frame]];
                 }
             }
         }
@@ -254,6 +234,27 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     } @catch (NSException *exception) {
         NSLog(@"[WindowSwitcher] Exception updating window stack: %@", exception.reason);
     }
+}
+
+- (BOOL)isSwitchableFrame:(XCBFrame *)frame {
+    XCBWindow *titlebarWindow = [frame childWindowForKey:TitleBar];
+    XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
+    // Palettes and floating windows (Stickies notes) are auxiliary, not
+    // documents to switch to, and are meant to stay out of the switcher
+    // entirely, the same way they are excluded from the F9 overview.
+    return [URSWindowListFilter includesFrameNeedingDestroy:frame.needDestroy
+                                                hasTitlebar:[titlebarWindow isKindOfClass:[XCBTitleBar class]]
+                                             isUtilityPanel:[clientWindow isUtilityPanel]
+                                           isFloatingWindow:[[EWMHService sharedInstanceWithConnection:self.connection]
+                                                                 clientDeclaresFloatingOrAboveLevel:clientWindow]];
+}
+
+- (URSWindowEntry *)entryForFrame:(XCBFrame *)frame {
+    URSWindowEntry *entry = [[URSWindowEntry alloc] initWithFrame:frame
+                                                     wasMinimized:[self isWindowMinimized:frame]
+                                                            title:[self getTitleForFrame:frame]];
+    entry.icon = [self getIconForFrame:frame];
+    return entry;
 }
 
 - (void)moveActiveWindowToFrontInArray:(NSMutableArray *)entries {
@@ -1218,7 +1219,11 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
         return NO;
     }
     self.currentIndex = (NSInteger)plan.chosenIndex;
+    [self showListChangeWithFlowShown:flowShown];
+    return YES;
+}
 
+- (void)showListChangeWithFlowShown:(BOOL)flowShown {
     if (flowShown) {
         if (![self showFlow]) {
             // Fewer than two windows left to fly: the list takes over, where
@@ -1229,6 +1234,53 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     } else if (self.overlayVisible) {
         [self updateListOverlay];
     }
+}
+
+- (BOOL)windowListChanged {
+    if (!self.isSwitching) {
+        return NO;
+    }
+    NSMutableIndexSet *left = [NSMutableIndexSet indexSet];
+    NSMutableSet *listed = [NSMutableSet set];
+    NSMutableArray *minimized = [NSMutableArray array];
+    for (NSUInteger i = 0; i < [self.windowEntries count]; i++) {
+        URSWindowEntry *entry = [self.windowEntries objectAtIndex:i];
+        [minimized addObject:@(entry.wasMinimized)];
+        if ([self.connection windowForXCBId:[entry.frame window]] != entry.frame ||
+            entry.frame.needDestroy) {
+            [left addIndex:i];
+        } else {
+            [listed addObject:@([entry.frame window])];
+        }
+    }
+    NSMutableArray *added = [NSMutableArray array];
+    NSDictionary *windowsMap = [self.connection windowsMap];
+    for (NSString *key in windowsMap) {
+        XCBFrame *frame = [windowsMap objectForKey:key];
+        if ([frame isKindOfClass:[XCBFrame class]] && ![listed containsObject:@([frame window])] &&
+            [self isSwitchableFrame:frame]) {
+            [added addObject:[self entryForFrame:frame]];
+        }
+    }
+    if ([left count] == 0 && [added count] == 0) {
+        return YES;
+    }
+
+    BOOL flowShown = [self.flowController isShown];
+    NSUInteger chosen = [URSSwitcherActionPlan chosenIndexAfterWindowsLeft:left
+                                                                chosenIndex:(NSUInteger)MAX(self.currentIndex, 0)
+                                                                  minimized:minimized
+                                                             skipsMinimized:flowShown];
+    [self.windowEntries removeObjectsAtIndexes:left];
+    // A window opened meanwhile goes last, so the choice and the windows
+    // already passed over keep their places.
+    [self.windowEntries addObjectsFromArray:added];
+    if ([self.windowEntries count] == 0) {
+        [self cancelSwitching];
+        return NO;
+    }
+    self.currentIndex = chosen == NSNotFound ? 0 : (NSInteger)chosen;
+    [self showListChangeWithFlowShown:flowShown];
     return YES;
 }
 

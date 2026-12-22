@@ -1374,6 +1374,7 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
             for (URSAttachmentController *attachments in self.attachmentControllers) {
                 [attachments windowMapped:notifyEvent->window];
             }
+            [self.keyboardManager windowListChanged];
             break;
         }
         case XCB_MAP_REQUEST: {
@@ -1519,6 +1520,7 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
             }
 
             [self.focusManager ensureFocusAfterWindowRemoval:removedClientId pid:removedPid];
+            [self.keyboardManager windowListChanged];
             break;
         }
         case XCB_DESTROY_NOTIFY: {
@@ -1551,6 +1553,7 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
                 [attachments windowDestroyed:destroyNotify->window];
             }
             [self.focusManager ensureFocusAfterWindowRemoval:removedClientId pid:removedPid];
+            [self.keyboardManager windowListChanged];
             break;
         }
         case XCB_CLIENT_MESSAGE: {

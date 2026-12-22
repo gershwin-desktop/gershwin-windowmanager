@@ -508,6 +508,16 @@
     return YES;
 }
 
+- (void)windowListChanged
+{
+    if (self.windowSwitcher.isSwitching && ![self.windowSwitcher windowListChanged]) {
+        // The last window went: nothing is left to switch to.
+        xcb_ungrab_keyboard([self.connection connection], XCB_CURRENT_TIME);
+        [self.connection flush];
+        [self stopAltReleasePoll];
+    }
+}
+
 - (void)handleKeyRelease:(xcb_key_release_event_t *)event
 {
     @try {
