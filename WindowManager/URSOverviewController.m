@@ -141,6 +141,10 @@ static const NSTimeInterval URSOverviewRefilterDuration = 0.2;
     [self.hotCorner start];
 }
 
+- (void)keyboardMappingChanged {
+    [self.toggleKey keyboardMappingChanged];
+}
+
 - (void)tearDown {
     [self.hotCorner stop];
     self.hotCorner = nil;

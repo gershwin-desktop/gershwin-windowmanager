@@ -115,6 +115,10 @@ static const CGFloat URSShowDesktopSliverShare = 0.015;
     [self.hotCorner start];
 }
 
+- (void)keyboardMappingChanged {
+    [self.toggleKey keyboardMappingChanged];
+}
+
 - (void)tearDown {
     [self.hotCorner stop];
     self.hotCorner = nil;

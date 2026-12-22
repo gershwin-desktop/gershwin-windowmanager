@@ -1651,6 +1651,17 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
             [self.keyboardManager handleKeyPress:keyPressEvent];
             break;
         }
+        case XCB_MAPPING_NOTIFY: {
+            xcb_mapping_notify_event_t *mappingEvent = (xcb_mapping_notify_event_t *)event;
+            // Every client gets it, unasked: another keyboard layout was
+            // chosen, and keys read at startup now send other keysyms.
+            if (mappingEvent->request == XCB_MAPPING_KEYBOARD) {
+                [self.overviewController keyboardMappingChanged];
+                [self.showDesktopController keyboardMappingChanged];
+                [self.keyboardManager keyboardMappingChanged];
+            }
+            break;
+        }
         case XCB_KEY_RELEASE: {
             xcb_key_release_event_t *keyReleaseEvent = (xcb_key_release_event_t *)event;
             if ([self.overviewController handleKeyRelease:keyReleaseEvent] ||

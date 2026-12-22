@@ -20,6 +20,8 @@ static const uint16_t URSLockMasks[] = {
 @property (readwrite, assign, nonatomic) xcb_keycode_t keycode;
 @property (strong, nonatomic) NSDictionary *keysymsByKeycode;
 @property (strong, nonatomic) NSDictionary *shiftedKeysymsByKeycode;
+@property (copy, nonatomic) NSString *keyName;
+@property (copy, nonatomic) NSString *settingName;
 @end
 
 @implementation URSGlobalKey
@@ -71,7 +73,18 @@ static const uint16_t URSLockMasks[] = {
     return shifted ? [shifted unsignedIntValue] : [self keysymForKeycode:keycode];
 }
 
+- (void)keyboardMappingChanged {
+    BOOL grabbed = self.keycode != 0;
+    [self ungrab];
+    [self readKeyboardMapping];
+    if (grabbed && self.keyName) {
+        [self grabKeyNamed:self.keyName setting:self.settingName];
+    }
+}
+
 - (BOOL)grabKeyNamed:(NSString *)keyName setting:(NSString *)settingName {
+    self.keyName = keyName;
+    self.settingName = settingName;
     KeySym keysym = XStringToKeysym([keyName UTF8String]);
     if (keysym == NoSymbol) {
         NSLog(@"[GlobalKey] ERROR: %@ is %@, which is no X key name", settingName, keyName);

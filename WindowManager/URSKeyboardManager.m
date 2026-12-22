@@ -80,13 +80,7 @@
         xcb_keysym_t *keysyms = xcb_get_keyboard_mapping_keysyms(reply);
         int keysyms_len = xcb_get_keyboard_mapping_keysyms_length(reply);
 
-        NSMutableDictionary *keysymMap = [NSMutableDictionary dictionary];
-        for (int i = 0; i < keysyms_len; i += reply->keysyms_per_keycode) {
-            if (keysyms[i] != XCB_NO_SYMBOL) {
-                keysymMap[@(setup->min_keycode + i / reply->keysyms_per_keycode)] = @(keysyms[i]);
-            }
-        }
-        self.keysymsByKeycode = keysymMap;
+        [self readKeysymsFromReply:reply minKeycode:setup->min_keycode];
 
         // Only Tab and the few shortcuts below are grabbed here.  The keys
         // that act while switching (URSSwitcherKeys) are never grabbed on
@@ -228,6 +222,34 @@
     } @catch (NSException *exception) {
         NSLog(@"[Alt-Tab] Exception in setupKeyboardGrabbing: %@", exception.reason);
     }
+}
+
+- (void)readKeysymsFromReply:(xcb_get_keyboard_mapping_reply_t *)reply
+                  minKeycode:(xcb_keycode_t)minKeycode
+{
+    xcb_keysym_t *keysyms = xcb_get_keyboard_mapping_keysyms(reply);
+    int length = xcb_get_keyboard_mapping_keysyms_length(reply);
+    NSMutableDictionary *keysymMap = [NSMutableDictionary dictionary];
+    for (int i = 0; i < length; i += reply->keysyms_per_keycode) {
+        if (keysyms[i] != XCB_NO_SYMBOL) {
+            keysymMap[@(minKeycode + i / reply->keysyms_per_keycode)] = @(keysyms[i]);
+        }
+    }
+    self.keysymsByKeycode = keysymMap;
+}
+
+- (void)keyboardMappingChanged
+{
+    xcb_connection_t *conn = [self.connection connection];
+    const xcb_setup_t *setup = xcb_get_setup(conn);
+    xcb_get_keyboard_mapping_reply_t *reply = xcb_get_keyboard_mapping_reply(conn,
+        xcb_get_keyboard_mapping(conn, setup->min_keycode,
+                                 setup->max_keycode - setup->min_keycode + 1), NULL);
+    if (!reply) {
+        return;
+    }
+    [self readKeysymsFromReply:reply minKeycode:setup->min_keycode];
+    free(reply);
 }
 
 - (void)cleanupKeyboardGrabbing

@@ -44,6 +44,8 @@ extern NSString * const URSShowDesktopHotCornerKey;
 // Grabs the key and starts watching the hot corner, as the defaults say.
 - (void)setUp;
 - (void)tearDown;
+// The keyboard mapping changed (MappingNotify).
+- (void)keyboardMappingChanged;
 
 // Input from the event loop.  YES means Show Desktop consumed the event:
 // its key, and clicks on the slivers.

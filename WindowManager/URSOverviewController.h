@@ -43,6 +43,8 @@ extern NSString * const URSOverviewUtilityWindowsKey;
 // Grabs the key and starts watching the hot corner, as the defaults say.
 - (void)setUp;
 - (void)tearDown;
+// The keyboard mapping changed (MappingNotify).
+- (void)keyboardMappingChanged;
 
 // Input from the event loop.  YES means the overview consumed the event:
 // all input while it is open, and its key at any time.

@@ -23,6 +23,10 @@
 - (BOOL)grabKeyNamed:(NSString *)keyName setting:(NSString *)settingName;
 - (void)ungrab;
 
+// Another keyboard layout was chosen (MappingNotify): the keys are read
+// again and the grab moves to the key that now sends the keysym.
+- (void)keyboardMappingChanged;
+
 // The unshifted keysym the key sends, XCB_NO_SYMBOL for none.
 - (xcb_keysym_t)keysymForKeycode:(xcb_keycode_t)keycode;
 // The keysym it sends with Shift held, or the unshifted one for a key that
