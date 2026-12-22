@@ -16,6 +16,7 @@
 #import "URSThemeIntegration.h"
 #import "URSActiveApplicationPolicy.h"
 #import "URSCompositorLookup.h"
+#import "URSFrameOffsets.h"
 #import <unistd.h>
 
 @protocol URSCompositingManaging <NSObject>
@@ -1904,27 +1905,23 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
  * position content below the decoration, leaving a visible gap. */
 - (void) updateGNUStepFrameOffsetsForRootWindow:(XCBWindow *)aRootWindow
 {
+    [self updateGNUStepFrameOffsetsForRootWindow:aRootWindow
+                                compositorActive:URSActiveCompositor() != nil];
+}
+
+- (void) updateGNUStepFrameOffsetsForRootWindow:(XCBWindow *)aRootWindow
+                               compositorActive:(BOOL)compositorActive
+{
     if (!aRootWindow)
         return;
 
     TitleBarSettingsService *settings = [TitleBarSettingsService sharedInstance];
     uint16_t titleHeight = [settings heightDefined] ? [settings height] : [settings defaultHeight];
 
-    BOOL compositorActive = URSActiveCompositor() != nil;
-
-    CGFloat sf = [settings scaleFactor];
-    uint16_t cb = compositorActive ? 0 : (uint16_t)sf;
-
     /* 15 window styles x 4 offsets (l, r, t, b), 16-bit each, matching what
      * the GNUstep backend reads (XA_CARDINAL, format 16, 60 items). */
-    uint16_t offsets[60];
-    for (int i = 0; i < 15; i++)
-    {
-        offsets[i*4 + 0] = cb;           /* left */
-        offsets[i*4 + 1] = cb;           /* right */
-        offsets[i*4 + 2] = titleHeight;  /* top (titlebar) */
-        offsets[i*4 + 3] = cb;           /* bottom */
-    }
+    uint16_t offsets[URSFrameOffsetStyles * 4];
+    URSFrameOffsetsFill(offsets, titleHeight, [settings scaleFactor], compositorActive);
 
     replacePropertyIfChanged([connection connection], [aRootWindow window],
                              [atomService atomFromCachedAtomsWithKey:GNUStepFrameOffset],

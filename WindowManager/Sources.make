@@ -9,6 +9,7 @@ WINDOWMANAGER_OBJC_FILES = \
 		main.m \
 		UROSWMApplication.m \
 		URSHybridEventHandler.m \
+		URSFrameOffsets.m \
 		URSFocusManager.m \
 		URSKeyboardManager.m \
 		URSWorkareaManager.m \
