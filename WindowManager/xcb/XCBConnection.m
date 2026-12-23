@@ -4150,6 +4150,11 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
         [window refreshCachedWMHints];
     }
 
+    if ([name isEqualToString:URSCropTopProperty])
+    {
+        [window readCropTopKeepingFrame:YES];
+    }
+
     if ([name isEqualToString:@"_WM_SHAPE_PATH"])
     {
         XCBWindow *parent = [window parentWindow];

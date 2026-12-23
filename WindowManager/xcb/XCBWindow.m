@@ -25,7 +25,37 @@
 
 #define BUTTONMASK  (XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE)
 
+/* The frame clips its children and the title bar covers the client, so a client
+ * that starts above the content area is shown without its top rows, and X
+ * itself keeps the pointer coordinates right.  Every rect of the window
+ * manager stays the visible one; only what is sent to X and to the client
+ * tells the whole height. */
+void XCBConfigureClient(XCBWindow *client, uint16_t mask, const uint32_t *values)
+{
+    uint32_t v[7];
+    unsigned i = 0;
+    for (uint16_t bit = 1; bit <= XCB_CONFIG_WINDOW_STACK_MODE; bit <<= 1)
+    {
+        if (!(mask & bit))
+        {
+            continue;
+        }
+        v[i] = values[i];
+        if (bit == XCB_CONFIG_WINDOW_Y)
+        {
+            v[i] -= [client cropTop];
+        }
+        if (bit == XCB_CONFIG_WINDOW_HEIGHT)
+        {
+            v[i] += [client cropTop];
+        }
+        i++;
+    }
+    xcb_configure_window([[client connection] connection], [client window], mask, v);
+}
+
 @implementation XCBWindow
+@synthesize cropTop;
 
 @synthesize graphicContextId;
 @synthesize windowRect;
@@ -1307,6 +1337,12 @@
     int titleHeight = [self decorationTitleHeight];
     int cb = [frame clientBorder];
 
+    /* The client asks for its whole height; the frame shows less of it. */
+    if ((anEvent->value_mask & XCB_CONFIG_WINDOW_HEIGHT) && anEvent->height > cropTop)
+    {
+        anEvent->height -= cropTop;
+    }
+
     /*** Handle windows we manage ***/
 
     if (anEvent->parent == [[connection rootWindowForScreenNumber:0] window])
@@ -1392,7 +1428,7 @@
     }
 
     XCBTitleBar *titleBar = (XCBTitleBar*)[frame childWindowForKey:TitleBar];
-    xcb_configure_window([connection connection], window, config_win_mask, config_win_vals);
+    XCBConfigureClient(self, config_win_mask, config_win_vals);
     xcb_configure_window([connection connection], [frame window], config_frame_mask, config_frame_vals);
     xcb_configure_window([connection connection], [titleBar window], config_title_mask, config_title_vals);
 
@@ -1419,9 +1455,56 @@
     titleBar = nil;
 }
 
+- (void)readCropTopKeepingFrame:(BOOL)keepFrame
+{
+    XCBFrame *frame = (XCBFrame *)parentWindow;
+    if (!decorated || ![frame isKindOfClass:[XCBFrame class]])
+    {
+        return;
+    }
+    xcb_connection_t *c = [connection connection];
+    xcb_atom_t atom = [[XCBAtomService sharedInstanceWithConnection:connection] cacheAtom:URSCropTopProperty];
+    xcb_get_property_reply_t *reply = xcb_get_property_reply(
+        c, xcb_get_property(c, 0, window, atom, XCB_ATOM_CARDINAL, 0, 1), NULL);
+    uint32_t crop = 0;
+    if (reply != NULL && reply->format == 32 && xcb_get_property_value_length(reply) == 4)
+    {
+        crop = *(uint32_t *)xcb_get_property_value(reply);
+    }
+    free(reply);
+    /* Full screen covers the menu bar, so the client needs its own rows
+     * there; and never may a client hide most of itself. */
+    if (fullScreen || crop > windowRect.size.height / 2)
+    {
+        crop = 0;
+    }
+    if (crop == cropTop)
+    {
+        return;
+    }
+    cropTop = (uint16_t)crop;
+    /* Below the title bar, which covers the hidden rows. */
+    uint32_t below = XCB_STACK_MODE_BELOW;
+    xcb_configure_window(c, window, XCB_CONFIG_WINDOW_STACK_MODE, &below);
+    if (!fullScreen)
+    {
+        XCBRect rect = [frame windowRect];
+        if (!keepFrame)
+        {
+            /* What is seen of it stays in its place too. */
+            rect.position.y += cropTop;
+            rect.size.height -= cropTop;
+        }
+        [frame programmaticResizeToRect:rect];
+    }
+    xcb_flush(c);
+}
+
 - (void)updateRectsFromGeometries
 {
     XCBRect rect = [self rectFromGeometries];
+    rect.position.y += cropTop;
+    rect.size.height -= cropTop;
     oldRect = windowRect;
     windowRect = rect;
     originalRect = rect;
@@ -1465,7 +1548,7 @@
     if (geo == nil)
         return;
     uint16_t cw = (uint16_t)geo.rect.size.width;
-    uint16_t ch = (uint16_t)geo.rect.size.height;
+    uint16_t ch = (uint16_t)geo.rect.size.height - cropTop;
 
     uint16_t nw = cw + 2 * cb;
     uint16_t nh = ch + titleHeight + cb;
@@ -1475,7 +1558,7 @@
                          XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, fvals);
 
     uint32_t cvals[] = { (uint32_t)cb, (uint32_t)titleHeight, cw, ch };
-    xcb_configure_window([connection connection], window,
+    XCBConfigureClient(self,
                          XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
                          XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, cvals);
 

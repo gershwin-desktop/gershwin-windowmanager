@@ -32,6 +32,9 @@
 /* Set by an application on a window it orders itself on click (see
  * -clientOrdersItselfOnClick:). */
 #define URSOrdersOnClickProperty @"_GW_ORDERS_ON_CLICK"
+/* CARDINAL, rows a client asks to hide at its top (AGENTS.md, "Hidden top
+   rows"). */
+#define URSCropTopProperty @"_GERSHWIN_CROP_TOP"
 @class XCBRegion;
 @class URSLiveMiniatureController;
 

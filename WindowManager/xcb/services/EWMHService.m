@@ -1367,6 +1367,12 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
                                                           XCBMakeSize(scrW, scrH))];
 
                     [aWindow setFullScreen:YES];
+                    [clientWin setCropTop:0];
+                    /* The title bar keeps its size there, and a crop had put
+                     * the client below it. */
+                    uint32_t above = XCB_STACK_MODE_ABOVE;
+                    xcb_configure_window([connection connection], [clientWin window],
+                                         XCB_CONFIG_WINDOW_STACK_MODE, &above);
 
                     // Raise above panels by bumping stacking
                     [frame stackAbove];
@@ -1433,10 +1439,10 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
                                          (uint32_t)clientRect.position.y,
                                          clientRect.size.width,
                                          clientRect.size.height};
-                    xcb_configure_window([connection connection], [clientWin window],
-                                         XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y
-                                         | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
-                                         cvals);
+                    XCBConfigureClient(clientWin,
+                                       XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y
+                                       | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
+                                       cvals);
                     [clientWin setWindowRect:clientRect];
 
                     // Recreate resize zones and shape mask
@@ -1445,6 +1451,7 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
                     [frame applyRoundedCornersShapeMask];
 
                     [aWindow setFullScreen:NO];
+                    [clientWin readCropTopKeepingFrame:YES];
                     [connection flush];
 
                     frame = nil;

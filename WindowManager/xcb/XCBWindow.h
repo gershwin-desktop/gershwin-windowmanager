@@ -247,4 +247,14 @@ typedef NS_ENUM(NSInteger, WindowState)
 - (BOOL) updatePid;
 - (BOOL) updateLeaderWindow;
 
+/* Rows of the client the frame hides at the top, 0 for none.  Every rect of
+ * the window manager is that of the visible part. */
+@property (nonatomic, assign) uint16_t cropTop;
+/* Reads URSCropTopProperty and applies it.  With keepFrame the frame stays as
+ * it is and the client grows by the hidden rows; without, the client's size
+ * is already the whole one, as when it is framed, and the frame shrinks. */
+- (void)readCropTopKeepingFrame:(BOOL)keepFrame;
 @end
+
+/* xcb_configure_window for a framed client; values tell the visible part. */
+void XCBConfigureClient(XCBWindow *client, uint16_t mask, const uint32_t *values);

@@ -129,6 +129,20 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   back to its own place. An application's own raise of it (ConfigureRequest
   Above) restores it too, since no MapRequest comes for a mapped window.
 
+## Hidden top rows (cross-repo contract)
+
+- A client whose menus Menu.app shows can ask for its own menu row to be
+  hidden: `_GERSHWIN_CROP_TOP` (CARDINAL, one value, pixels) on the client
+  window. gershwin-components `Menu/ToolkitModules/egui` sets it for
+  PhotoCraft; removing the property brings the rows back.
+- The client starts that much above its place in the frame, under the title
+  bar, and is that much taller; X clips it, so pointer positions need no
+  translation. Every rect in the window manager is the visible one: size and
+  move a framed client with `XCBConfigureClient` only, never with
+  `xcb_configure_window`. Full screen shows the whole client.
+- `gnustep-tests test-croptop` (needs a live X server with the window
+  manager running).
+
 ## Titlebar button property (cross-repo contract)
 
 - The theme draws the titlebar buttons as pixels, not windows, so the WM puts

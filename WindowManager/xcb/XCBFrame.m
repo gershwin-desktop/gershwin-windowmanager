@@ -82,9 +82,9 @@ static void sendSyntheticConfigureNotify(xcb_connection_t *conn,
     event.event = [clientWindow window];
     event.window = [clientWindow window];
     event.x = relX;
-    event.y = relY;
+    event.y = relY - [clientWindow cropTop];
     event.width = width;
-    event.height = height;
+    event.height = height + [clientWindow cropTop];
     event.border_width = 0;
     event.above_sibling = XCB_NONE;
     event.override_redirect = 0;
@@ -218,7 +218,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
         uint32_t values[] = {rect.size.width};
         xcb_configure_window([aConnection connection], window, XCB_CONFIG_WINDOW_WIDTH, values);
         values[0] = minWidthHint;
-        xcb_configure_window([aConnection connection], [aClientWindow window], XCB_CONFIG_WINDOW_WIDTH, values);
+        XCBConfigureClient(aClientWindow, XCB_CONFIG_WINDOW_WIDTH, values);
     }
 
     if (minHeightHint > [aClientWindow windowRect].size.height)
@@ -232,7 +232,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
         uint32_t values[] = {rect.size.height};
         xcb_configure_window([aConnection connection], window, XCB_CONFIG_WINDOW_HEIGHT, values);
         values[0] = minHeightHint;
-        xcb_configure_window([aConnection connection], [aClientWindow window], XCB_CONFIG_WINDOW_HEIGHT, values);
+        XCBConfigureClient(aClientWindow, XCB_CONFIG_WINDOW_HEIGHT, values);
     }
 
     connection = aConnection;
@@ -500,12 +500,14 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     // Resize client to fill frame below titlebar (minus clientBorder on sides and bottom)
     uint32_t clientSize[2] = {[self windowRect].size.width - 2 * (uint32_t)cb,
                               [self windowRect].size.height - height - (uint32_t)cb};
-    xcb_configure_window([connection connection], [clientWindow window],
+    XCBConfigureClient(clientWindow,
                          XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, clientSize);
     
     // Flush to ensure reparent and map operations complete before continuing
     [connection flush];
     
+    [clientWindow readCropTopKeepingFrame:NO];
+
     // Create resize zones for resizable windows with decorations only
     if ([clientWindow canResize] && [clientWindow decorated]) {
         [self createResizeZonesFromTheme];
@@ -660,14 +662,14 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     if (bottomBorderClicked && !rightBorderClicked && !leftBorderClicked)
     {
         if (![self shaded])
-            resizeFromBottomForEvent(anEvent, aXcbConnection, self, minHeightHint, titleHeight, clientBorder);
+            resizeFromBottomForEvent(anEvent, aXcbConnection, self, [self minVisibleHeight], titleHeight, clientBorder);
     }
 
 
     if (topBorderClicked && !rightBorderClicked && !leftBorderClicked && !bottomBorderClicked)
     {
         if (![self shaded])
-            resizeFromTopForEvent(anEvent, aXcbConnection, self, minHeightHint, titleHeight, clientBorder);
+            resizeFromTopForEvent(anEvent, aXcbConnection, self, [self minVisibleHeight], titleHeight, clientBorder);
     }
 
 
@@ -677,7 +679,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     if (rightBorderClicked && bottomBorderClicked && !leftBorderClicked && !topBorderClicked)
     {
         if (![self shaded])
-            resizeFromAngleForEvent(anEvent, aXcbConnection, self, minWidthHint, minHeightHint, titleHeight, clientBorder);
+            resizeFromAngleForEvent(anEvent, aXcbConnection, self, minWidthHint, [self minVisibleHeight], titleHeight, clientBorder);
         else
             resizeFromRightForEvent(anEvent, aXcbConnection, self, minWidthHint, clientBorder);
     }
@@ -686,7 +688,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     if (topBorderClicked && leftBorderClicked && !rightBorderClicked && !bottomBorderClicked)
     {
         if (![self shaded])
-            resizeFromTopForEvent(anEvent, aXcbConnection, self, minHeightHint, titleHeight, clientBorder);
+            resizeFromTopForEvent(anEvent, aXcbConnection, self, [self minVisibleHeight], titleHeight, clientBorder);
         resizeFromLeftForEvent(anEvent, aXcbConnection, self, minWidthHint, clientBorder);
     }
 
@@ -694,7 +696,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     if (topBorderClicked && rightBorderClicked && !leftBorderClicked && !bottomBorderClicked)
     {
         if (![self shaded])
-            resizeFromTopForEvent(anEvent, aXcbConnection, self, minHeightHint, titleHeight, clientBorder);
+            resizeFromTopForEvent(anEvent, aXcbConnection, self, [self minVisibleHeight], titleHeight, clientBorder);
         resizeFromRightForEvent(anEvent, aXcbConnection, self, minWidthHint, clientBorder);
     }
 
@@ -702,7 +704,7 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
     if (bottomBorderClicked && leftBorderClicked && !rightBorderClicked && !topBorderClicked)
     {
         if (![self shaded])
-            resizeFromBottomForEvent(anEvent, aXcbConnection, self, minHeightHint, titleHeight, clientBorder);
+            resizeFromBottomForEvent(anEvent, aXcbConnection, self, [self minVisibleHeight], titleHeight, clientBorder);
         resizeFromLeftForEvent(anEvent, aXcbConnection, self, minWidthHint, clientBorder);
     }
 
@@ -1307,7 +1309,7 @@ void resizeFromRightForEvent(xcb_motion_notify_event_t *anEvent,
     xcb_configure_window(connection, [frame window], XCB_CONFIG_WINDOW_WIDTH, values);
     xcb_configure_window(connection, [titleBar window], XCB_CONFIG_WINDOW_WIDTH, values);
     values[0] = (uint32_t)newClientWidth;
-    xcb_configure_window(connection, [clientWindow window], XCB_CONFIG_WINDOW_WIDTH, values);
+    XCBConfigureClient(clientWindow, XCB_CONFIG_WINDOW_WIDTH, values);
 
     frameRect.size.width = (uint16_t)newWidth;
     [frame setWindowRect:frameRect];
@@ -1411,7 +1413,7 @@ void resizeFromLeftForEvent(xcb_motion_notify_event_t *anEvent,
 
     values[0] = cb;
     values[1] = (uint32_t)newClientWidth;
-    xcb_configure_window(connection, [clientWindow window], XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_WIDTH, values);
+    XCBConfigureClient(clientWindow, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_WIDTH, values);
 
     clientRect.position.x = cb;
     clientRect.size.width = (uint16_t)newClientWidth;
@@ -1485,7 +1487,7 @@ void resizeFromBottomForEvent(xcb_motion_notify_event_t *anEvent,
     uint32_t values[1];
 
     values[0] = (uint32_t)newClientHeight;
-    xcb_configure_window(connection, [clientWindow window], XCB_CONFIG_WINDOW_HEIGHT, values);
+    XCBConfigureClient(clientWindow, XCB_CONFIG_WINDOW_HEIGHT, values);
     clientRect.size.height = (uint16_t)newClientHeight;
 
     values[0] = (uint32_t)newFrameHeight;
@@ -1582,7 +1584,7 @@ void resizeFromTopForEvent(xcb_motion_notify_event_t *anEvent,
     // Configure client
     values[0] = titleBarHeight;
     values[1] = (uint32_t)newClientHeight;
-    xcb_configure_window(connection, [clientWindow window], XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_HEIGHT, values);
+    XCBConfigureClient(clientWindow, XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_HEIGHT, values);
     clientRect.size.height = (uint16_t)newClientHeight;
     clientRect.position.y = titleBarHeight;
 
@@ -1657,7 +1659,7 @@ void resizeFromAngleForEvent(xcb_motion_notify_event_t *anEvent,
 
     values[0] = (uint32_t)newClientWidth;
     values[1] = (uint32_t)newClientHeight;
-    xcb_configure_window(connection, [clientWindow window], XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, values);
+    XCBConfigureClient(clientWindow, XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, values);
 
     rect.size.width = (uint16_t)newFrameWidth;
     rect.size.height = (uint16_t)newFrameHeight;
@@ -1737,10 +1739,10 @@ void resizeFromAngleForEvent(xcb_motion_notify_event_t *anEvent,
     event.event = [clientWindow window];
     event.window = [clientWindow window];
     event.x = rect.position.x + self.clientBorder;
-    event.y = rect.position.y + height;
+    event.y = rect.position.y + height - [clientWindow cropTop];
     event.border_width = 0;
     event.width = clientRect.size.width;
-    event.height = clientRect.size.height;
+    event.height = clientRect.size.height + [clientWindow cropTop];
     event.override_redirect = 0;
     event.above_sibling = XCB_NONE;
     event.response_type = XCB_CONFIGURE_NOTIFY;
@@ -1769,6 +1771,15 @@ void resizeFromAngleForEvent(xcb_motion_notify_event_t *anEvent,
                                   clientSize.height);
 
     clientWindow = nil;
+}
+
+/* The least height of the client's visible part: its own minimum counts the
+ * hidden rows too. */
+- (int)minVisibleHeight
+{
+    XCBWindow *clientWindow = [self childWindowForKey:ClientWindow];
+    int crop = [clientWindow cropTop];
+    return crop == 0 ? minHeightHint : MAX(minHeightHint - crop, WM_MIN_CLIENT_HEIGHT);
 }
 
 - (void)programmaticResizeToRect:(XCBRect)targetRect
@@ -1817,7 +1828,7 @@ void resizeFromAngleForEvent(xcb_motion_notify_event_t *anEvent,
     // Configure client window (position + size relative to frame)
     uint32_t clientValues[4] = {(uint32_t)clientRect.position.x, (uint32_t)clientRect.position.y,
                                 clientRect.size.width, clientRect.size.height};
-    xcb_configure_window(conn, [clientWindow window],
+    XCBConfigureClient(clientWindow,
                          XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
                          XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
                          clientValues);
