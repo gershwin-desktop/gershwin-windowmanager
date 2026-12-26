@@ -287,7 +287,7 @@ static const NSTimeInterval URSOverviewRefilterDuration = 0.2;
 }
 
 // frame nil closes without picking a window.
-- (void)closeActivating:(XCBFrame *)frame {
+- (void)closeActivating:(XCBWindow *)frame {
     if (!self.open) {
         return;
     }
@@ -430,7 +430,7 @@ static const NSTimeInterval URSOverviewRefilterDuration = 0.2;
         URSOverviewItem *front = self.items[@(self.focusManager.lastFocusedWindowId)];
         if (!front) {
             for (URSOverviewItem *item in self.orderedItems) {
-                if ([[item.frame childWindowForKey:ClientWindow] window]
+                if ([[item.frame documentClient] window]
                     == self.focusManager.lastFocusedWindowId) {
                     front = item;
                     break;

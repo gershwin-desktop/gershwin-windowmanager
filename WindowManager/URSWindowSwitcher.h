@@ -11,13 +11,13 @@
 #import <Foundation/Foundation.h>
 #import "XCBConnection.h"
 #import "XCBWindow.h"
-#import "XCBFrame.h"
+#import "URSDocumentWindow.h"
 #import "URSWindowSwitcherOverlay.h"
 #import "URSSwitcherKeys.h"
 
 // Window entry to track original minimized state
 @interface URSWindowEntry : NSObject
-@property (strong, nonatomic) XCBFrame *frame;
+@property (strong, nonatomic) XCBWindow *frame;
 @property (assign, nonatomic) BOOL wasMinimized;        // Was minimized when Alt-Tab started
 @property (assign, nonatomic) BOOL temporarilyShown;    // Currently shown during cycling
 @property (strong, nonatomic) NSString *title;
@@ -60,18 +60,18 @@ extern NSString * const URSWindowSwitcherStyleKey;
 
 // Window stack management
 - (void)updateWindowStack;
-- (void)addWindowToStack:(XCBFrame *)frame;
-- (void)removeWindowFromStack:(XCBFrame *)frame;
+- (void)addWindowToStack:(XCBWindow *)frame;
+- (void)removeWindowFromStack:(XCBWindow *)frame;
 
 // Window state checking and manipulation
-- (BOOL)isWindowMinimized:(XCBFrame *)frame;
-- (void)minimizeWindow:(XCBFrame *)frame;
-- (void)unminimizeWindow:(XCBFrame *)frame;
-- (NSString *)getTitleForFrame:(XCBFrame *)frame;
+- (BOOL)isWindowMinimized:(XCBWindow *)frame;
+- (void)minimizeWindow:(XCBWindow *)frame;
+- (void)unminimizeWindow:(XCBWindow *)frame;
+- (NSString *)getTitleForFrame:(XCBWindow *)frame;
 // The application the window belongs to (its WM_CLASS class), nil if it
 // does not say.
-- (NSString *)applicationForFrame:(XCBFrame *)frame;
-- (NSImage *)getIconForFrame:(XCBFrame *)frame;
+- (NSString *)applicationForFrame:(XCBWindow *)frame;
+- (NSImage *)getIconForFrame:(XCBWindow *)frame;
 - (NSImage *)convertNetWmIconData:(uint32_t *)iconData width:(int)width height:(int)height;
 
 // Switching operations

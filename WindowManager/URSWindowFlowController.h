@@ -8,7 +8,7 @@
 #import "URSWindowPresentation.h"
 
 @class XCBConnection;
-@class XCBFrame;
+@class XCBWindow;
 @class URSWindowSwitcher;
 @class URSCompositingManager;
 
@@ -28,14 +28,14 @@
 // Shows those of the frames (in switcher order) that are on the screen,
 // choosing the first of them from index on.  Answers the chosen frame, or
 // nil when there is no compositing or fewer than two windows to show.
-- (XCBFrame *)showFrames:(NSArray *)frames selectedIndex:(NSUInteger)index;
+- (XCBWindow *)showFrames:(NSArray *)frames selectedIndex:(NSUInteger)index;
 
 // YES from showing until -close.
 - (BOOL)isShown;
 
 // Moves the choice step windows along the row, round at the ends, and
 // answers the frame now chosen.
-- (XCBFrame *)moveSelectionBy:(NSInteger)step;
+- (XCBWindow *)moveSelectionBy:(NSInteger)step;
 
 // The windows fly back to their places.  A window activated just before
 // lands on top.

@@ -167,6 +167,15 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   window offers no `WM_DELETE_WINDOW`. Change both sides together; see
   ARCHITECTURE.md "Flip side".
 
+## Document windows without a frame (cross-repo contract)
+
+- A window that draws its own decorations is listed in the F9 overview and in
+  Alt-Tab, and is raised no further than right below the Dock, when it carries
+  `_GERSHWIN_DOCUMENT_WINDOW` (CARDINAL, 1): see `URSDocumentWindow.h`.
+  gershwin-blue (`BlueWindows.m`) sets it on the guest's windows and follows
+  `_NET_ACTIVE_WINDOW` to bring the picked one forward inside the guest.
+- Such a window cannot be minimized, so M and H in the switcher leave it.
+
 ## Logging / error-noise conventions
 
 - `XCBReply description` is **intentionally silent** about BadWindow/BadDrawable

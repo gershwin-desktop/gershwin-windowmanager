@@ -7,13 +7,13 @@
 #import <Foundation/Foundation.h>
 
 @class XCBConnection;
-@class XCBFrame;
+@class XCBWindow;
 @class URSWindowSwitcher;
 
 // A managed window on the screen, as a presentation sees it.
 @interface URSScreenWindow : NSObject
 
-@property (strong, nonatomic) XCBFrame *frame;
+@property (strong, nonatomic) XCBWindow *frame;
 @property (copy, nonatomic) NSString *title;
 // Root pixels, y down, borders included.
 @property (assign, nonatomic) NSRect windowRect;

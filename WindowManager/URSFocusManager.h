@@ -26,7 +26,7 @@
 - (void)trackFocusGain:(xcb_window_t)clientWindowId;
 // Bring the window forward and give it focus, as a click on its titlebar
 // does.
-- (void)activateFrame:(XCBFrame *)frame;
+- (void)activateFrame:(XCBWindow *)frame;
 // removedPid is the window's _NET_WM_PID as recorded when it was mapped:
 // take it with -recordedPidForClientWindowId: before the connection forgets
 // the window, because a client may destroy it before its unmap is handled.

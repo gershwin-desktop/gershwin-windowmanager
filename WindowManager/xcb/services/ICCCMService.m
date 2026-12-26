@@ -253,6 +253,12 @@ static NSString * const kCompoundTextAtom = @"COMPOUND_TEXT";
                  delete:NO
                  length:2];
 
+    // A window that never had a WM_STATE answers with no value.
+    if (!reply || xcb_get_property_value_length(reply) < (int)sizeof(int))
+    {
+        free(reply);
+        return -1;
+    }
     int *value = xcb_get_property_value(reply);
 
     if (*value == 0)

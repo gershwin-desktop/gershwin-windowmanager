@@ -47,13 +47,12 @@ static xcb_atom_t URSScreenWindowAtomNamed(xcb_connection_t *conn, const char *n
     int count = xcb_query_tree_children_length(tree);
     NSMutableArray *windows = [NSMutableArray array];
     for (int i = 0; i < count; i++) {
-        id window = [connection windowForXCBId:children[i]];
-        if (![window isKindOfClass:[XCBFrame class]]) {
+        XCBWindow *frame = [connection windowForXCBId:children[i]];
+        if (!frame) {
             continue;
         }
-        XCBFrame *frame = window;
-        XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
-        BOOL hasTitlebar = [[frame childWindowForKey:TitleBar] isKindOfClass:[XCBTitleBar class]];
+        XCBWindow *clientWindow = [frame documentClient];
+        BOOL hasTitlebar = [frame isDocumentWindow];
         BOOL isUtilityPanel = [clientWindow isUtilityPanel];
         BOOL isFloatingWindow = URSScreenWindowIsFloating(connection, clientWindow);
         if (![URSWindowListFilter includesFrameNeedingDestroy:frame.needDestroy

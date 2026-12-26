@@ -58,7 +58,7 @@ static const CGFloat URSShowDesktopSliverShare = 0.015;
 @property (strong, nonatomic) NSSet *palettes;
 // The document window that was in front, given focus again when the key
 // brings the windows back.
-@property (strong, nonatomic) XCBFrame *frontFrame;
+@property (strong, nonatomic) XCBWindow *frontFrame;
 @property (assign, nonatomic) BOOL shown;
 @property (assign, nonatomic) xcb_window_t pressedSliver;
 @end
@@ -196,7 +196,7 @@ static const CGFloat URSShowDesktopSliverShare = 0.015;
 }
 
 // frame nil brings the windows back without changing which one is active.
-- (void)bringWindowsBackActivating:(XCBFrame *)frame {
+- (void)bringWindowsBackActivating:(XCBWindow *)frame {
     if (!self.shown) {
         return;
     }
@@ -290,30 +290,24 @@ static const CGFloat URSShowDesktopSliverShare = 0.015;
 
 #pragma mark - Windows
 
-// The decorated frame a window id belongs to, the frame itself or its
-// client, else nil.
-- (XCBFrame *)frameOfWindow:(xcb_window_t)windowId {
+// The document window an id belongs to: a decorated frame (by its own id or
+// its client's) or a window without one, else nil.
+- (XCBWindow *)frameOfWindow:(xcb_window_t)windowId {
     if (windowId == XCB_NONE) {
         return nil;
     }
     XCBWindow *window = [self.connection windowForXCBId:windowId];
-    if (![window isKindOfClass:[XCBFrame class]]) {
-        window = [[self.focusManager windowForClientWindowId:windowId] parentWindow];
+    if ([window isDocumentWindow]) {
+        return window;
     }
-    if (![window isKindOfClass:[XCBFrame class]]) {
-        return nil;
-    }
-    XCBFrame *frame = (XCBFrame *)window;
-    if (![[frame childWindowForKey:TitleBar] isKindOfClass:[XCBTitleBar class]]) {
-        return nil;
-    }
-    return frame;
+    window = [[self.focusManager windowForClientWindowId:windowId] parentWindow];
+    return [window isDocumentWindow] ? window : nil;
 }
 
 - (URSShowDesktopItem *)itemForWindow:(xcb_window_t)windowId {
     for (URSShowDesktopItem *item in self.items) {
         if ([item.frame window] == windowId ||
-            [[item.frame childWindowForKey:ClientWindow] window] == windowId) {
+            [[item.frame documentClient] window] == windowId) {
             return item;
         }
     }

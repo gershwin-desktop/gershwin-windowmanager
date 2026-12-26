@@ -106,7 +106,7 @@ static const CGFloat URSFlowTitleBottomMargin = 24.0;
     return self.shown;
 }
 
-- (XCBFrame *)showFrames:(NSArray *)frames selectedIndex:(NSUInteger)index {
+- (XCBWindow *)showFrames:(NSArray *)frames selectedIndex:(NSUInteger)index {
     if (![self.compositingManager compositingActive]) {
         return nil;
     }
@@ -121,7 +121,7 @@ static const CGFloat URSFlowTitleBottomMargin = 24.0;
     NSMutableArray *items = [NSMutableArray array];
     NSUInteger selected = NSNotFound;
     for (NSUInteger i = 0; i < [frames count]; i++) {
-        XCBFrame *frame = [frames objectAtIndex:i];
+        XCBWindow *frame = [frames objectAtIndex:i];
         URSFlowItem *item = onScreen[@([frame window])];
         if (!item) {
             continue;
@@ -166,7 +166,7 @@ static const CGFloat URSFlowTitleBottomMargin = 24.0;
     return chosen.frame;
 }
 
-- (XCBFrame *)moveSelectionBy:(NSInteger)step {
+- (XCBWindow *)moveSelectionBy:(NSInteger)step {
     if (!self.shown) {
         return nil;
     }

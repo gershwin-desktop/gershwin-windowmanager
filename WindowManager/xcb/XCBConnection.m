@@ -7,6 +7,7 @@
 //
 
 #import "XCBConnection.h"
+#import "URSDocumentWindow.h"
 #import "URSTransientStacking.h"
 #import "EWMHService.h"
 #import "XCBFrame.h"
@@ -3104,7 +3105,18 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
                 NSLog(@"Desktop window %u attempted to stack above - forcing below", anEvent->window);
                 config_win_vals[i++] = XCB_STACK_MODE_BELOW;
             } else {
-                config_win_vals[i++] = anEvent->stack_mode;
+                // A listed window without a frame raises itself as far as
+                // any document window goes: right below the Dock.
+                XCBWindow *dock = anEvent->stack_mode == XCB_STACK_MODE_ABOVE &&
+                    !(anEvent->value_mask & XCB_CONFIG_WINDOW_SIBLING) &&
+                    [window isDocumentWindow] ? [self lowestMappedDock] : nil;
+                if (dock) {
+                    config_win_mask |= XCB_CONFIG_WINDOW_SIBLING;
+                    config_win_vals[i++] = [dock window];
+                    config_win_vals[i++] = XCB_STACK_MODE_BELOW;
+                } else {
+                    config_win_vals[i++] = anEvent->stack_mode;
+                }
                 if (anEvent->stack_mode == XCB_STACK_MODE_ABOVE) {
                     restackDocksAfterConfigure = YES;
                 }
@@ -3778,7 +3790,11 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
                     alreadyTopmost = YES;
                 free(qtR);
             }
-            if (alreadyTopmost) { [self flush]; }
+            if ([window isDocumentWindow]) {
+                [window raiseAsDocument];
+                [self restackDockWindowsAbove];
+            }
+            else if (alreadyTopmost) { [self flush]; }
             else {
                 uint32_t values[] = { XCB_STACK_MODE_ABOVE };
                 xcb_configure_window(connection, [window window], XCB_CONFIG_WINDOW_STACK_MODE, values);

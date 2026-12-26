@@ -20,6 +20,7 @@ WINDOWMANAGER_OBJC_FILES = \
 		URSCursorTheme.m \
 		URSPointerCursor.m \
 		URSDisplayController.m \
+		URSDocumentWindow.m \
 		URSConnectorWatcher.m \
 		URSTitlebarController.m \
 		URSTitlebarButtonPress.m \

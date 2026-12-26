@@ -7,6 +7,7 @@
 //
 
 #import "URSFocusManager.h"
+#import "URSDocumentWindow.h"
 #import "URSInputFocusPolicy.h"
 #import "URSProfiler.h"
 #import "XCBScreen.h"
@@ -524,16 +525,16 @@
     return nil;
 }
 
-- (void)activateFrame:(XCBFrame *)frame {
-    XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
-    XCBTitleBar *titleBar = (XCBTitleBar *)[frame childWindowForKey:TitleBar];
+- (void)activateFrame:(XCBWindow *)frame {
+    XCBWindow *clientWindow = [frame documentClient];
+    XCBTitleBar *titleBar = [frame documentTitleBar];
     if (!clientWindow) {
         NSLog(@"[FocusManager] WARNING: frame %u has no client window to activate", [frame window]);
         return;
     }
 
     [clientWindow focus];
-    [frame stackAbove];
+    [frame raiseAsDocument];
     [self.connection restackDockWindowsAbove];
 
     if (titleBar) {
@@ -546,7 +547,7 @@
             // The raised window must not show up with its old inactive
             // titlebar until the client has taken focus and its FocusIn
             // arrives, a few frames later.
-            [URSThemeIntegration showTitlebarsWithActiveFrame:frame
+            [URSThemeIntegration showTitlebarsWithActiveFrame:(XCBFrame *)frame
                                                    connection:self.connection];
         }
     }

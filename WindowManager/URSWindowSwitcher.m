@@ -49,7 +49,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
 
 @implementation URSWindowEntry
 
-- (instancetype)initWithFrame:(XCBFrame *)frame wasMinimized:(BOOL)minimized title:(NSString *)title {
+- (instancetype)initWithFrame:(XCBWindow *)frame wasMinimized:(BOOL)minimized title:(NSString *)title {
     self = [super init];
     if (self) {
         self.frame = frame;
@@ -130,11 +130,8 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
         for (NSString *windowId in windowsMap) {
             XCBWindow *window = [windowsMap objectForKey:windowId];
             
-            if (window && [window isKindOfClass:[XCBFrame class]]) {
-                XCBFrame *frame = (XCBFrame *)window;
-                if ([self isSwitchableFrame:frame]) {
-                    [validEntries addObject:[self entryForFrame:frame]];
-                }
+            if ([self isSwitchableFrame:window]) {
+                [validEntries addObject:[self entryForFrame:window]];
             }
         }
         
@@ -237,20 +234,19 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     }
 }
 
-- (BOOL)isSwitchableFrame:(XCBFrame *)frame {
-    XCBWindow *titlebarWindow = [frame childWindowForKey:TitleBar];
-    XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
+- (BOOL)isSwitchableFrame:(XCBWindow *)frame {
+    XCBWindow *clientWindow = [frame documentClient];
     // Palettes and floating windows (Stickies notes) are auxiliary, not
     // documents to switch to, and are meant to stay out of the switcher
     // entirely, the same way they are excluded from the F9 overview.
     return [URSWindowListFilter includesFrameNeedingDestroy:frame.needDestroy
-                                                hasTitlebar:[titlebarWindow isKindOfClass:[XCBTitleBar class]]
+                                                hasTitlebar:[frame isDocumentWindow]
                                              isUtilityPanel:[clientWindow isUtilityPanel]
                                            isFloatingWindow:[[EWMHService sharedInstanceWithConnection:self.connection]
                                                                  clientDeclaresFloatingOrAboveLevel:clientWindow]];
 }
 
-- (URSWindowEntry *)entryForFrame:(XCBFrame *)frame {
+- (URSWindowEntry *)entryForFrame:(XCBWindow *)frame {
     URSWindowEntry *entry = [[URSWindowEntry alloc] initWithFrame:frame
                                                      wasMinimized:[self isWindowMinimized:frame]
                                                             title:[self getTitleForFrame:frame]];
@@ -344,7 +340,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     }
 }
 
-- (void)addWindowToStack:(XCBFrame *)frame {
+- (void)addWindowToStack:(XCBWindow *)frame {
     if (!frame) return;
     
     // Check if already in stack
@@ -359,7 +355,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     [self.windowEntries insertObject:entry atIndex:0];
 }
 
-- (void)removeWindowFromStack:(XCBFrame *)frame {
+- (void)removeWindowFromStack:(XCBWindow *)frame {
     if (!frame) return;
     
     URSWindowEntry *toRemove = nil;
@@ -376,8 +372,10 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
 
 #pragma mark - Window State Checking
 
-- (BOOL)isWindowMinimized:(XCBFrame *)frame {
+- (BOOL)isWindowMinimized:(XCBWindow *)frame {
     if (!frame) return NO;
+    // A window without a frame cannot be minimized, and has no WM_STATE.
+    if (![frame isKindOfClass:[XCBFrame class]]) return NO;
     
     @try {
         // Use ICCCMService to check WM_STATE
@@ -407,7 +405,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     }
 }
 
-- (void)minimizeWindow:(XCBFrame *)frame {
+- (void)minimizeWindow:(XCBWindow *)frame {
     if (!frame) return;
     
     @try {
@@ -428,7 +426,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     }
 }
 
-- (void)unminimizeWindow:(XCBFrame *)frame {
+- (void)unminimizeWindow:(XCBWindow *)frame {
     if (!frame) return;
     
     @try {
@@ -450,7 +448,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
         [self.connection flush];
         
         // Ensure titlebar is properly attached and map it
-        XCBWindow *titlebarWindow = [frame childWindowForKey:TitleBar];
+        XCBWindow *titlebarWindow = [frame documentTitleBar];
         if (titlebarWindow) {
             // Ensure titlebar is reparented to frame if needed
             xcb_window_t titlebarParent = 0;
@@ -476,7 +474,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
         }
         
         // Map the client window
-        XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
+        XCBWindow *clientWindow = [frame documentClient];
         if (clientWindow) {
             // Ensure client is reparented to frame if needed
             xcb_window_t clientParent = 0;
@@ -578,12 +576,12 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     }
 }
 
-- (NSString *)getTitleForFrame:(XCBFrame *)frame {
+- (NSString *)getTitleForFrame:(XCBWindow *)frame {
     if (!frame) return @"Unknown";
     
     @try {
         // Get titlebar and its window title
-        XCBWindow *titlebarWindow = [frame childWindowForKey:TitleBar];
+        XCBWindow *titlebarWindow = [frame documentTitleBar];
         if (titlebarWindow && [titlebarWindow isKindOfClass:[XCBTitleBar class]]) {
             XCBTitleBar *titlebar = (XCBTitleBar *)titlebarWindow;
             NSString *title = [titlebar windowTitle];
@@ -593,7 +591,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
         }
         
         // Fallback: get from client window via ICCCM
-        XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
+        XCBWindow *clientWindow = [frame documentClient];
         if (clientWindow) {
             ICCCMService *icccmService = [ICCCMService sharedInstanceWithConnection:self.connection];
             NSString *title = [icccmService getWmNameForWindow:clientWindow];
@@ -609,8 +607,8 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     }
 }
 
-- (NSString *)applicationForFrame:(XCBFrame *)frame {
-    XCBWindow *client = [frame childWindowForKey:ClientWindow];
+- (NSString *)applicationForFrame:(XCBWindow *)frame {
+    XCBWindow *client = [frame documentClient];
     if (!client) {
         return nil;
     }
@@ -657,11 +655,11 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     return image;
 }
 
-- (NSImage *)getIconForFrame:(XCBFrame *)frame {
+- (NSImage *)getIconForFrame:(XCBWindow *)frame {
     if (!frame) return nil;
     
     @try {
-        XCBWindow *clientWindow = [frame childWindowForKey:ClientWindow];
+        XCBWindow *clientWindow = [frame documentClient];
         if (!clientWindow) return nil;
         
         EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self.connection];
@@ -1086,7 +1084,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
             [frames addObject:entry.frame];
         }
     }
-    XCBFrame *chosen = [self.flowController showFrames:frames selectedIndex:selected];
+    XCBWindow *chosen = [self.flowController showFrames:frames selectedIndex:selected];
     if (!chosen) {
         return NO;
     }
@@ -1112,7 +1110,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
 }
 
 // The flow skips minimized windows, so its choice leads.
-- (void)followFlowSelection:(XCBFrame *)frame {
+- (void)followFlowSelection:(XCBWindow *)frame {
     for (NSUInteger i = 0; i < [self.windowEntries count]; i++) {
         URSWindowEntry *entry = [self.windowEntries objectAtIndex:i];
         if (entry.frame == frame) {
@@ -1187,8 +1185,8 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
         __block BOOL refused = NO;
         [plan.closedIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
             URSWindowEntry *entry = [self.windowEntries objectAtIndex:i];
-            XCBFrame *frame = entry.frame;
-            XCBWindow *client = [frame childWindowForKey:ClientWindow];
+            XCBWindow *frame = entry.frame;
+            XCBWindow *client = [frame documentClient];
             // The frame is not marked as going: the application may still
             // ask the user and keep the window, which must then stay a
             // window to switch to.  Its destruction marks it.
@@ -1205,8 +1203,11 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
         }
         [plan.minimizedIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
             URSWindowEntry *entry = [self.windowEntries objectAtIndex:i];
-            [entry.frame minimize];
-            entry.wasMinimized = YES;
+            // A window without a frame cannot be minimized.
+            if ([entry.frame isKindOfClass:[XCBFrame class]]) {
+                [entry.frame minimize];
+                entry.wasMinimized = YES;
+            }
         }];
         [self.connection flush];
     } @catch (NSException *exception) {
@@ -1257,8 +1258,8 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     NSMutableArray *added = [NSMutableArray array];
     NSDictionary *windowsMap = [self.connection windowsMap];
     for (NSString *key in windowsMap) {
-        XCBFrame *frame = [windowsMap objectForKey:key];
-        if ([frame isKindOfClass:[XCBFrame class]] && ![listed containsObject:@([frame window])] &&
+        XCBWindow *frame = [windowsMap objectForKey:key];
+        if (![listed containsObject:@([frame window])] &&
             [self isSwitchableFrame:frame]) {
             [added addObject:[self entryForFrame:frame]];
         }
@@ -1297,7 +1298,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     // drawTitleBarComponents, drawAllTitleBarsExcept) throws an exception,
     // self.isSwitching stays YES forever and the switcher is stuck.
     @try {
-        XCBFrame *dialog = [self dialogOfWindowsAskedToClose];
+        XCBWindow *dialog = [self dialogOfWindowsAskedToClose];
         if (dialog) {
             [self.focusManager activateFrame:dialog];
         } else if (self.currentIndex >= 0 && self.currentIndex < [self.windowEntries count]) {
@@ -1363,7 +1364,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
 
 // The topmost managed window transient for a window asked to close from
 // this switch, nil for none.
-- (XCBFrame *)dialogOfWindowsAskedToClose {
+- (XCBWindow *)dialogOfWindowsAskedToClose {
     if ([self.askedToCloseClients count] == 0) {
         return nil;
     }
@@ -1372,11 +1373,11 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
     NSMutableDictionary *frames = [NSMutableDictionary dictionary];
     NSDictionary *windowsMap = [self.connection windowsMap];
     for (NSString *key in windowsMap) {
-        XCBFrame *frame = [windowsMap objectForKey:key];
+        XCBWindow *frame = [windowsMap objectForKey:key];
         if (![frame isKindOfClass:[XCBFrame class]] || frame.needDestroy) {
             continue;
         }
-        XCBWindow *client = [frame childWindowForKey:ClientWindow];
+        XCBWindow *client = [frame documentClient];
         if (!client) {
             continue;
         }
@@ -1471,7 +1472,7 @@ NSString * const URSWindowSwitcherStyleKey = @"URSWindowSwitcherStyle";
 // Among many windows the one switched to is easy to lose track of.  Off
 // unless the user asks for it: motion on every switch is not to everyone's
 // taste.
-- (void)hopToAttention:(XCBFrame *)frame {
+- (void)hopToAttention:(XCBWindow *)frame {
     if (![[NSUserDefaults standardUserDefaults] boolForKey:URSHopOnWindowSwitchKey]) {
         return;
     }
