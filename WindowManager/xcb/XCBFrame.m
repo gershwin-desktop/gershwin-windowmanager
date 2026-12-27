@@ -1086,6 +1086,13 @@ static xcb_visualid_t findARGBVisual(xcb_screen_t *screen, xcb_visualtype_t **ou
         return;
     }
 
+    // Nor a full screen window: a mask left from its former size would cut
+    // away everything beyond it.
+    if ([[self childWindowForKey:ClientWindow] fullScreen]) {
+        [self clearShapeMasks];
+        return;
+    }
+
     BOOL cornersShaped = [self applyCornerShapes];
     [self applyClientShapeOverCorners:cornersShaped];
 }

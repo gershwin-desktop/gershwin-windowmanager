@@ -1374,6 +1374,8 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
                     xcb_configure_window([connection connection], [clientWin window],
                                          XCB_CONFIG_WINDOW_STACK_MODE, &above);
 
+                    [frame applyRoundedCornersShapeMask];
+
                     // Raise above panels by bumping stacking
                     [frame stackAbove];
                     [connection restackDockWindowsAbove];
