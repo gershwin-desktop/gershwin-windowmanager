@@ -2446,6 +2446,7 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
         // republishes it as DIALOG for every NSPanel (see
         // clientDeclaresUtilityWindowStyle:).
         [window setIsUtilityPanel:[ewmhService clientDeclaresUtilityWindowStyle:window]];
+        [window setDocumentEdited:[ewmhService clientDeclaresEditedDocument:window]];
         // Record _NET_WM_PID so z-order/restack logic can tell which windows
         // belong to the focused application (see restackDockWindowsAbove).
         [window updatePid];

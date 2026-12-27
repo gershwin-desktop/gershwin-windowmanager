@@ -212,6 +212,10 @@
 // ordinary dialog once Eau has touched it.
 - (BOOL) clientDeclaresUtilityWindowStyle:(XCBWindow*)aWindow;
 
+// YES while the client's _GNUSTEP_WM_ATTR extra_flags say that the document
+// of the window has unsaved changes.
+- (BOOL) clientDeclaresEditedDocument:(XCBWindow*)aWindow;
+
 // YES when the client's _GNUSTEP_WM_ATTR window_level is
 // NSFloatingWindowLevel (2) or higher - a broader check than
 // clientDeclaresUtilityWindowStyle: (which looks at the style mask, not

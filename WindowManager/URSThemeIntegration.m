@@ -177,6 +177,7 @@ static CGFloat FactorOfDecoration(XCBWindow *window) {
 
 #define ICON_STROKE (1.5 * WMScaleFactor())     // Subtle icon strokes
 #define ICON_INSET (8.0 * WMScaleFactor())      // Icon inset from button edges (matches Eau theme)
+#define EDITED_DOT_FRACTION 0.36                // Dot of an edited document, of the button's side
 
 #pragma mark - Fixed-size window tracking
 
@@ -796,6 +797,45 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
     [path stroke];
 }
 
+// The dot that stands in the close button while a document has unsaved changes
++ (void)drawEditedDotInRect:(NSRect)rect withColor:(NSColor *)color {
+    CGFloat diameter = MIN(NSWidth(rect), NSHeight(rect)) * EDITED_DOT_FRACTION;
+    NSRect dot = NSMakeRect(NSMidX(rect) - diameter / 2.0, NSMidY(rect) - diameter / 2.0,
+                            diameter, diameter);
+
+    [color setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
+}
+
++ (BOOL)titlebarShowsEditedDocument:(XCBTitleBar *)titlebar {
+    XCBWindow *frame = [titlebar parentWindow];
+    return [frame isKindOfClass:[XCBFrame class]]
+        && [[(XCBFrame *)frame childWindowForKey:ClientWindow] documentEdited];
+}
+
+// The close button at the left edge.  Its symbol shows in the active window
+// and under the pointer; the dot of an edited document also shows in an
+// inactive window, whose changes are as unsaved, and gives way to the symbol
+// under the pointer, because the button still closes the window.
++ (void)drawEdgeCloseButtonInRect:(NSRect)rect
+                           active:(BOOL)isActive
+                          hovered:(BOOL)hovered
+                           edited:(BOOL)edited {
+    NSRect iconRect = NSInsetRect(rect, ICON_INSET, ICON_INSET);
+    NSColor *color = [self iconColorForActive:isActive highlighted:hovered];
+
+    [self drawEdgeButtonInRect:rect
+                      position:TitleBarButtonPositionLeft
+                    buttonType:0
+                        active:isActive
+                       hovered:hovered];
+    if (edited && !hovered) {
+        [self drawEditedDotInRect:rect withColor:color];
+    } else if (isActive || hovered) {
+        [self drawCloseIconInRect:iconRect withColor:color];
+    }
+}
+
 // Draw minimize icon (horizontal minus symbol −)
 + (void)drawMinimizeIconInRect:(NSRect)rect withColor:(NSColor *)color {
     if (!color) return;
@@ -1309,16 +1349,10 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
             if (styleMask & NSClosableWindowMask) {
                 NSRect closeFrame = NSMakeRect(0, 0, titlebarSize.height, titlebarSize.height);
                 BOOL closeHovered = (hovIdx == 0);
-                [URSThemeIntegration drawEdgeButtonInRect:closeFrame
-                                                 position:TitleBarButtonPositionLeft
-                                               buttonType:0
-                                                   active:isActive
-                                                  hovered:closeHovered];
-                if (isActive || closeHovered) {
-                    NSColor *ic = [URSThemeIntegration iconColorForActive:isActive highlighted:closeHovered];
-                    NSRect iconRect = NSInsetRect(closeFrame, ICON_INSET, ICON_INSET);
-                    [URSThemeIntegration drawCloseIconInRect:iconRect withColor:ic];
-                }
+                [self drawEdgeCloseButtonInRect:closeFrame
+                                         active:isActive
+                                        hovered:closeHovered
+                                         edited:[self titlebarShowsEditedDocument:titlebar]];
                 NSDebugLog(@"Drew close button at: %@ hovered:%d", NSStringFromRect(closeFrame), closeHovered);
             }
 
@@ -1991,6 +2025,12 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
                     [inv invoke];
                 }
             }
+            // The highlighted button shows its close symbol instead.
+            if (stateIdx != 0 && [self titlebarShowsEditedDocument:titlebar]) {
+                NSRect r = [self themeButtonRect:0 titlebarSize:titlebarSize styleMask:styleMask];
+                [self drawEditedDotInRect:r
+                                withColor:[self iconColorForActive:isActive highlighted:NO]];
+            }
         } else {
             // Edge mode: draw buttons, highlights, dividers
             NSDebugLog(@"Drawing side-by-side edge buttons for theme: %@", [theme name]);
@@ -2000,18 +2040,10 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
                 NSRect closeFrame = NSMakeRect(0, 0, buttonHeight, buttonHeight);
                 BOOL closeHovered = (hoverIdx == 0);
 
-                [self drawEdgeButtonInRect:closeFrame
-                                  position:TitleBarButtonPositionLeft
-                                buttonType:0
-                                    active:isActive
-                                   hovered:closeHovered];
-
-                // Show icon on active, or when hovering this button on inactive
-                if (isActive || closeHovered) {
-                    NSColor *ic = [self iconColorForActive:isActive highlighted:closeHovered];
-                    NSRect iconRect = NSInsetRect(closeFrame, ICON_INSET, ICON_INSET);
-                    [self drawCloseIconInRect:iconRect withColor:ic];
-                }
+                [self drawEdgeCloseButtonInRect:closeFrame
+                                         active:isActive
+                                        hovered:closeHovered
+                                         edited:[self titlebarShowsEditedDocument:titlebar]];
 
                 NSDebugLog(@"Drew close button at: %@ hovered:%d", NSStringFromRect(closeFrame), closeHovered);
             }

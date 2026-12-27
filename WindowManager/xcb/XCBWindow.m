@@ -91,6 +91,7 @@ void XCBConfigureClient(XCBWindow *client, uint16_t mask, const uint32_t *values
 @synthesize windowClass;
 @synthesize windowType;
 @synthesize isUtilityPanel;
+@synthesize documentEdited;
 @synthesize leaderWindow;
 
 @synthesize maximizedHorizontally;

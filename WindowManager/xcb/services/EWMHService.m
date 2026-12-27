@@ -599,6 +599,10 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
 
         // Live miniatures of minimized windows (see URSLiveMiniatureController.h)
         @"_WINDOW_LIVE_MINIATURE",
+
+        // Unsaved changes show as a dot in the close button, so libs-back
+        // does not put an asterisk before the title as well
+        @"_GNUSTEP_WM_DOCUMENT_EDITED",
     };
 
     NSArray *rootAtoms = [NSArray arrayWithObjects:rootProperties count:sizeof(rootProperties)/sizeof(NSString*)];
@@ -607,7 +611,8 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
     // _NET_SUPPORTED array below carries real atom ids (FnFromNSArrayAtomsToXcbAtomTArray
     // only reads the cache; uncached names would map to 0).
     [atomService cacheAtoms: @[ @"_WINDOW_BIRTH_ANIMATION", @"_WINDOW_CLOSE_ANIMATION",
-                                @"_WM_SHAPE_PATH", @"_WINDOW_LIVE_MINIATURE" ]];
+                                @"_WM_SHAPE_PATH", @"_WINDOW_LIVE_MINIATURE",
+                                @"_GNUSTEP_WM_DOCUMENT_EDITED" ]];
 
     xcb_atom_t atomsTransformed[[rootAtoms count]];
     FnFromNSArrayAtomsToXcbAtomTArray(rootAtoms, atomsTransformed, atomService);
@@ -774,59 +779,59 @@ static void replacePropertyIfChanged(xcb_connection_t *conn, xcb_window_t window
                            withData:extents];
 }
 
-- (BOOL) clientDeclaresUtilityWindowStyle:(XCBWindow*)aWindow
+// One field of the client's GNUstepWMAttributes (XGServerWindow.h): flags,
+// window_style, window_level, reserved, miniaturize_pixmap, close_pixmap,
+// miniaturize_mask, close_mask, extra_flags.  Every field is stored as one
+// format-32 unit regardless of the compiler's native 'long' width, so the
+// index of the field is the index of the word.  NO when it was not published.
+- (BOOL) gnustepAttribute:(NSUInteger)index value:(uint32_t *)value forWindow:(XCBWindow*)aWindow
 {
     if (!aWindow)
         return NO;
 
-    // GNUstepWMAttributes (XGServerWindow.h): flags, window_style,
-    // window_level, ...  Every field is stored as one XA_CARDINAL/format-32
-    // unit regardless of the compiler's native 'long' width, so word index 1
-    // is always window_style.  NSUtilityWindowMask == 16 (NSPanel.h).
     void *reply = [self getProperty:GNUStepWmAttr
                         propertyType:XCB_GET_PROPERTY_TYPE_ANY
                            forWindow:aWindow
                               delete:NO
-                              length:4];
-    if (!reply)
-        return NO;
-
-    BOOL isUtility = NO;
-    int len = xcb_get_property_value_length((xcb_get_property_reply_t *)reply);
-    if (len >= (int)(2 * sizeof(uint32_t)))
-    {
-        uint32_t *words = (uint32_t *)xcb_get_property_value(reply);
-        isUtility = (words[1] & 16) != 0;
-    }
-    free(reply);
-    return isUtility;
-}
-
-- (BOOL) clientWindowLevel:(int32_t *)level forWindow:(XCBWindow*)aWindow
-{
-    if (!aWindow || !level)
-        return NO;
-
-    // GNUstepWMAttributes: flags, window_style, window_level, ...  Word
-    // index 2 is window_level (see clientDeclaresUtilityWindowStyle:).
-    void *reply = [self getProperty:GNUStepWmAttr
-                        propertyType:XCB_GET_PROPERTY_TYPE_ANY
-                           forWindow:aWindow
-                              delete:NO
-                              length:4];
+                              length:(uint32_t)index + 1];
     if (!reply)
         return NO;
 
     BOOL found = NO;
     int len = xcb_get_property_value_length((xcb_get_property_reply_t *)reply);
-    if (len >= (int)(3 * sizeof(uint32_t)))
+    if (len >= (int)((index + 1) * sizeof(uint32_t)))
     {
-        uint32_t *words = (uint32_t *)xcb_get_property_value(reply);
-        *level = (int32_t)words[2];
+        *value = ((uint32_t *)xcb_get_property_value(reply))[index];
         found = YES;
     }
     free(reply);
     return found;
+}
+
+- (BOOL) clientDeclaresUtilityWindowStyle:(XCBWindow*)aWindow
+{
+    uint32_t style = 0;
+
+    // NSUtilityWindowMask == 16 (NSPanel.h).
+    return [self gnustepAttribute:1 value:&style forWindow:aWindow] && (style & 16) != 0;
+}
+
+- (BOOL) clientDeclaresEditedDocument:(XCBWindow*)aWindow
+{
+    uint32_t extraFlags = 0;
+
+    // GSDocumentEditedFlag == 1 (XGServerWindow.h).
+    return [self gnustepAttribute:8 value:&extraFlags forWindow:aWindow] && (extraFlags & 1) != 0;
+}
+
+- (BOOL) clientWindowLevel:(int32_t *)level forWindow:(XCBWindow*)aWindow
+{
+    uint32_t value = 0;
+
+    if (!level || ![self gnustepAttribute:2 value:&value forWindow:aWindow])
+        return NO;
+    *level = (int32_t)value;
+    return YES;
 }
 
 - (BOOL) clientDeclaresFloatingOrAboveLevel:(XCBWindow*)aWindow

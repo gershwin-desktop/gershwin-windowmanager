@@ -80,6 +80,9 @@ typedef NS_ENUM(NSInteger, WindowState)
 @property (strong, nonatomic) XCBCursor *cursor;
 @property (strong, nonatomic) NSMutableArray *windowClass;
 @property (strong, nonatomic) NSString *windowType;
+// YES while the window's document has unsaved changes (extra_flags of the
+// client's _GNUSTEP_WM_ATTR); the close button shows a dot then.
+@property (nonatomic, assign) BOOL documentEdited;
 // YES for a GNUstep NSPanel created with NSUtilityWindowMask.  Set once at
 // MapRequest time (XCBConnection) from the client's _GNUSTEP_WM_ATTR
 // window_style bits - NOT from _NET_WM_WINDOW_TYPE: the active Eau theme

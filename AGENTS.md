@@ -75,6 +75,9 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   active title bar, and a sheet lies above the palettes of its application
   also after they are raised: `gnustep-tests test-palettes` (needs a live X
   server with the window manager running).
+- The dot in the close button of a window with unsaved changes:
+  `gnustep-tests test-documentedited` (needs a live X server with the window
+  manager running).
 - The suites that need "the window manager running" do not start one: start
   a private X server and the window manager built in this tree first, then
   run them from the repo root, e.g.
@@ -158,6 +161,14 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   (gershwin-developer DriveUI) read it; change both sides together.
 - Hit testing and the property share `+[URSThemeIntegration buttonRect:...]`,
   so a click lands where the property says.
+
+## Unsaved changes in the close button (cross-repo contract)
+
+- GNUstep says in `extra_flags` (bit 0) of a window's `_GNUSTEP_WM_ATTR` that
+  its document has unsaved changes. The WM shows them as a dot in the close
+  button and lists `_GNUSTEP_WM_DOCUMENT_EDITED` in `_NET_SUPPORTED`;
+  libs-back (`wm-shows-edited-document.patch` of gershwin-developer) then
+  leaves out the asterisk it otherwise puts before the title.
 
 ## Flip side terminal (cross-repo contract)
 

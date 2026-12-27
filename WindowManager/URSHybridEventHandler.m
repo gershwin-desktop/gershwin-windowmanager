@@ -1649,6 +1649,7 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
                     atomNameFromAtom:propEvent->atom] isEqualToString:@"WM_NORMAL_HINTS"]) {
                 [self adjustBorderForFixedSizeWindow:propEvent->window];
             }
+            [self updateEditedDocumentFromProperty:propEvent];
             // App-signal content activity (gershwin-terminal sets this).  Fires
             // regardless of visibility, so it covers WindowShaded windows whose
             // client is clipped and thus emits no X Damage.
@@ -3330,6 +3331,31 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
     }
     if (frame)
         [frame noteContentChanged];
+}
+
+- (void)updateEditedDocumentFromProperty:(xcb_property_notify_event_t *)event
+{
+    EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:connection];
+    NSString *name = [[XCBAtomService sharedInstanceWithConnection:connection]
+                         atomNameFromAtom:event->atom];
+    if (![name isEqualToString:[ewmhService GNUStepWmAttr]]) {
+        return;
+    }
+
+    XCBWindow *client = [connection windowForXCBId:event->window];
+    XCBWindow *frame = [client parentWindow];
+    if (![frame isKindOfClass:[XCBFrame class]]
+        || [(XCBFrame *)frame childWindowForKey:ClientWindow] != client) {
+        return;
+    }
+    // The level and the style of a window arrive in the same property.
+    BOOL edited = [ewmhService clientDeclaresEditedDocument:client];
+    if (edited == [client documentEdited]) {
+        return;
+    }
+    [client setDocumentEdited:edited];
+    [URSThemeIntegration redrawTitlebarOfFrame:(XCBFrame *)frame];
+    [connection flush];
 }
 
 - (void)handleWindowTitlePropertyChange:(xcb_property_notify_event_t*)event

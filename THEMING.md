@@ -22,6 +22,10 @@ gets the window manager's own decorations for the rest. There are three levels:
 | `drawsTitlebarButtons`, `titlebarButtonRectForButton:...` | the buttons are the theme's too, and the window manager does not overlay its own |
 | `windowFrameBorderWidth`, `windowFrameBorderColorAtDepth:...` | the border around the client is the theme's |
 
+A window whose document has unsaved changes shows a dot in its close button
+until the pointer is over it. The window manager draws the dot at every level,
+over the theme's button where the theme draws one.
+
 The two Gershwin themes stand at different levels: **Eau** draws its own
 buttons only while it is set to the orb style (`EauTitleBarButtonStyle`), and
 **George** draws its buttons and its window border at all times.
