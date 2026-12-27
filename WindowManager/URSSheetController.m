@@ -33,6 +33,12 @@
     return YES;
 }
 
+// Nothing else in the application goes on until the sheet is answered.
+- (BOOL)coversPalettes
+{
+    return YES;
+}
+
 // The parent does not take input while its sheet is up.
 - (BOOL)takesParentFocus
 {

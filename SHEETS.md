@@ -34,7 +34,7 @@ needed.
 
 | Event | Behaviour |
 |-------|-----------|
-| Map request | Not framed. Placed at the top of the parent's client area, centred, kept on the screen sideways, stacked directly above the parent's frame, mapped and focused. |
+| Map request | Not framed. Placed at the top of the parent's client area, centred, kept on the screen sideways, stacked directly above the parent's frame and the palettes of its application, mapped and focused. |
 | Configure request | Only its size is honoured; it is placed again, so a growing sheet stays centred. |
 | Parent dragged or resized by the window manager | The sheet moves in the same batch of requests as the frame, before the compositor paints. |
 | Parent moves, resizes or is restacked otherwise | The sheet follows (ConfigureNotify of the parent's client or frame). |

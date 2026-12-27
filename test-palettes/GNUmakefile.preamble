@@ -1,0 +1,3 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+# This test talks to the running window manager through the X server.
+ADDITIONAL_LDFLAGS += -lxcb

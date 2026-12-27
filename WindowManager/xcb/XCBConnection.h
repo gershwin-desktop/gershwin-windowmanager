@@ -120,6 +120,9 @@
 /** The lowest dock on screen: ordinary windows are raised to right below it. */
 - (XCBWindow *) lowestMappedDock;
 - (void) reassertAboveFramesForPid:(uint32_t)pid;
+/** The highest of a frame and the palettes of its application: what stops the
+ * whole application (a sheet) goes directly above it. */
+- (XCBFrame *) topmostFrameOfFrameAndPalettes:(XCBFrame *)aFrame;
 - (void) keepTransientFramesAboveTheirOwners;
 - (void) lowerNormalWindowBeneathAllPeers:(XCBWindow *)aWindow;
 - (void) lowerNormalWindowAboveDesktop:(XCBWindow *)aWindow;

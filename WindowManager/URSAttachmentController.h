@@ -107,6 +107,9 @@
 // above its parent while the parent shows its back); stacksAboveParent by
 // default.
 - (BOOL)stacksAboveParentForWindow:(xcb_window_t)window;
+// YES when it stops the whole application, so that the application's palettes
+// must not cover it either (a sheet); NO by default.
+- (BOOL)coversPalettes;
 // A focus the parent gets belongs to its attached window (a sheet).
 - (BOOL)takesParentFocus;
 // The same for one window; takesParentFocus by default.

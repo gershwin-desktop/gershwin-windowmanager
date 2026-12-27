@@ -71,6 +71,10 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
   (a dock window that takes keys still gets it): `gnustep-tests
   test-menubarfocus` (needs a live X server with the window manager running,
   clicks with XTest).
+- While a palette has the keyboard the document window it belongs to keeps its
+  active title bar, and a sheet lies above the palettes of its application
+  also after they are raised: `gnustep-tests test-palettes` (needs a live X
+  server with the window manager running).
 - The suites that need "the window manager running" do not start one: start
   a private X server and the window manager built in this tree first, then
   run them from the repo root, e.g.

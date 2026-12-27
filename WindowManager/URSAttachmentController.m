@@ -97,6 +97,11 @@
     return [self stacksAboveParent];
 }
 
+- (BOOL)coversPalettes
+{
+    return NO;
+}
+
 - (BOOL)takesParentFocus
 {
     return NO;
@@ -264,7 +269,7 @@
 - (void)configureWindow:(xcb_window_t)window
                  toRect:(NSRect)r
             currentSize:(NSSize)current
-            parentFrame:(xcb_window_t)frameWindow
+            parentFrame:(XCBFrame *)frame
 {
     uint16_t mask = XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y;
     uint32_t values[7];
@@ -280,7 +285,7 @@
     mask |= XCB_CONFIG_WINDOW_BORDER_WIDTH | XCB_CONFIG_WINDOW_SIBLING |
             XCB_CONFIG_WINDOW_STACK_MODE;
     values[n++] = 0;
-    values[n++] = [self stackSiblingOfWindow:window frame:frameWindow];
+    values[n++] = [self stackSiblingOfWindow:window frame:frame];
     values[n++] = [self stacksAboveParentForWindow:window] ? XCB_STACK_MODE_ABOVE
                                                            : XCB_STACK_MODE_BELOW;
     xcb_configure_window([_connection connection], window, mask, values);
@@ -289,10 +294,16 @@
 
 // The window it named lies above the frame while it is shown there, and
 // would otherwise cover this one and take its clicks.
-- (xcb_window_t)stackSiblingOfWindow:(xcb_window_t)window frame:(xcb_window_t)frameWindow
+- (xcb_window_t)stackSiblingOfWindow:(xcb_window_t)window frame:(XCBFrame *)frame
 {
     NSNumber *named = _namedParents[@(window)];
-    return named != nil ? [named unsignedIntValue] : frameWindow;
+
+    if (named != nil) {
+        return [named unsignedIntValue];
+    }
+    return [self coversPalettes]
+        ? [[_connection topmostFrameOfFrameAndPalettes:frame] window]
+        : [frame window];
 }
 
 - (void)placeWindow:(xcb_window_t)window
@@ -313,7 +324,7 @@
     // undecorated windows with it) must leave it there too.
     [[_connection windowForXCBId:window] setStackedBelowWindow:
         [self stacksAboveParentForWindow:window] ? nil : frame];
-    [self configureWindow:window toRect:r currentSize:current.size parentFrame:[frame window]];
+    [self configureWindow:window toRect:r currentSize:current.size parentFrame:frame];
     [_connection flush];
 }
 
@@ -345,7 +356,7 @@
         if (NSIsEmptyRect(r)) {
             continue;
         }
-        [self configureWindow:window toRect:r currentSize:current parentFrame:[frame window]];
+        [self configureWindow:window toRect:r currentSize:current parentFrame:frame];
         // The compositor would otherwise learn of the move only from the
         // ConfigureNotify a round trip later and paint one frame behind.  A
         // new size is left to that ConfigureNotify: told early, the
@@ -769,7 +780,7 @@
         // frame's own ConfigureNotify puts it back.
         XCBFrame *frame = [self frameOfClient:parent];
         if ([self stacksAboveParentForWindow:event->window] && frame &&
-            event->above_sibling != [self stackSiblingOfWindow:event->window frame:[frame window]]) {
+            event->above_sibling != [self stackSiblingOfWindow:event->window frame:frame]) {
             [self placeWindow:event->window];
         }
         return;
@@ -781,6 +792,26 @@
     // it goes along, so it is seen only with the back.
     for (NSNumber *attached in [_namedParents allKeysForObject:@(event->window)]) {
         [self placeWindow:[attached unsignedIntValue]];
+    }
+    [self stackAboveRaisedPalette:event->window];
+}
+
+// Every raise of an application brings its palettes to the top again, over a
+// sheet that waits for an answer.
+- (void)stackAboveRaisedPalette:(xcb_window_t)window
+{
+    if (![self coversPalettes]) {
+        return;
+    }
+    for (NSNumber *attached in [_registry windows]) {
+        xcb_window_t attachedWindow = [attached unsignedIntValue];
+        XCBFrame *frame = [self frameOfClient:[_registry parentOfWindow:attachedWindow]];
+
+        if (frame && window != [frame window] &&
+            ![_registry isWindowHiddenWithParent:attachedWindow] &&
+            [[_connection topmostFrameOfFrameAndPalettes:frame] window] == window) {
+            [self placeWindow:attachedWindow];
+        }
     }
 }
 

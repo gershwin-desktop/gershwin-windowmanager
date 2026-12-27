@@ -863,6 +863,38 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
     [self flush];
 }
 
+// The frames of an application that float over its ordinary windows
+// (palettes, inspectors).
+- (NSArray<XCBFrame *> *)framesKeptAboveForPid:(uint32_t)pid
+{
+    NSMutableArray<XCBFrame *> *frames = [NSMutableArray array];
+
+    for (XCBWindow *aWindow in [windowsMap allValues]) {
+        if (![aWindow isKindOfClass:[XCBFrame class]]) continue;
+        XCBWindow *aClient = [(XCBFrame *)aWindow childWindowForKey:ClientWindow];
+        if (!aClient || ![aClient isAbove]) continue;
+        if ([aClient pid] != pid) continue;
+        [frames addObject:(XCBFrame *)aWindow];
+    }
+    return frames;
+}
+
+- (XCBFrame *)topmostFrameOfFrameAndPalettes:(XCBFrame *)aFrame
+{
+    uint32_t pid = [[aFrame childWindowForKey:ClientWindow] pid];
+    NSMutableArray<NSNumber *> *frameIds = [NSMutableArray array];
+
+    if (pid == 0) return aFrame;
+    for (XCBFrame *aPalette in [self framesKeptAboveForPid:pid]) {
+        if (aPalette != aFrame && [aPalette isMapped])
+            [frameIds addObject:@([aPalette window])];
+    }
+    if ([frameIds count] == 0) return aFrame;
+    [frameIds addObject:@([aFrame window])];
+    NSNumber *topmost = [[self currentStackingOrderForWindowIds:frameIds] lastObject];
+    return (XCBFrame *)[self windowForXCBId:[topmost unsignedIntValue]];
+}
+
 - (void)reassertAboveFramesForPid:(uint32_t)pid
 {
     if (pid == 0) return;
@@ -875,14 +907,11 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
     // (Force Quit Applications and its confirmation).
     EWMHService *ewmhService = [EWMHService sharedInstanceWithConnection:self];
     NSMutableDictionary<NSNumber *, NSNumber *> *frameLevels = [NSMutableDictionary dictionary];
-    for (XCBWindow *aWindow in [windowsMap allValues]) {
-        if (![aWindow isKindOfClass:[XCBFrame class]]) continue;
-        XCBFrame *aFrame = (XCBFrame *)aWindow;
-        XCBWindow *aClient = [aFrame childWindowForKey:ClientWindow];
-        if (!aClient || ![aClient isAbove]) continue;
-        if ([aClient pid] != pid) continue;
+    NSArray<XCBFrame *> *aboveFrames = [self framesKeptAboveForPid:pid];
+    for (XCBFrame *aFrame in aboveFrames) {
         int32_t level = 0;
-        [ewmhService clientWindowLevel:&level forWindow:aClient];
+        [ewmhService clientWindowLevel:&level
+                             forWindow:[aFrame childWindowForKey:ClientWindow]];
         [frameLevels setObject:@(level) forKey:@([aFrame window])];
     }
     NSArray<NSNumber *> *frameOrder = [URSUtilityRestackOrder
