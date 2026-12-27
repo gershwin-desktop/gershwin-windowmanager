@@ -18,9 +18,6 @@
 #import "ICCCMService.h"
 #import "URSWindowOutline.h"
 
-// From libs-back: the flag telling that _GNUSTEP_WM_ATTR carries a style mask.
-#define GSWindowStyleAttr (1 << 0)
-
 // Category to expose private GSTheme methods for theme-agnostic titlebar rendering
 // These methods exist in GSTheme but aren't in the public header
 @interface GSTheme (URSPrivateMethods)
@@ -542,31 +539,14 @@ static xcb_window_t primaryActiveFrameId = XCB_NONE;
     [self paintFrameBorder:frame active:record ? [record active] : NO];
 }
 
-// GNUstep publishes the window's real style mask in _GNUSTEP_WM_ATTR whether
-// or not the toolkit found EWMH support, so this is what tells a utility panel
-// from a document window. Returns 0 for windows of other toolkits.
-+ (NSUInteger)gnustepStyleMaskForWindow:(XCBWindow *)clientWindow {
+// Whether a client is a palette or an inspector.  A GNUstep one says so in its
+// window style and calls itself DIALOG in _NET_WM_WINDOW_TYPE; other toolkits
+// say UTILITY there.
++ (BOOL)isUtilityClient:(XCBWindow *)clientWindow {
     EWMHService *ewmh = [EWMHService sharedInstanceWithConnection:[clientWindow connection]];
-    // flags, window_style, window_level, reserved, four pixmaps, extra_flags
-    xcb_get_property_reply_t *reply = [ewmh getProperty:[ewmh GNUStepWmAttr]
-                                          propertyType:XCB_GET_PROPERTY_TYPE_ANY
-                                             forWindow:clientWindow
-                                                delete:NO
-                                                length:9];
-    NSUInteger styleMask = 0;
 
-    if (reply == NULL) {
-        return 0;
-    }
-    if (reply->format == 32 && xcb_get_property_value_length(reply) >= 8) {
-        uint32_t *attributes = (uint32_t *)xcb_get_property_value(reply);
-
-        if (attributes[0] & GSWindowStyleAttr) {
-            styleMask = attributes[1];
-        }
-    }
-    free(reply);
-    return styleMask;
+    return [clientWindow isUtilityPanel] ||
+           [[clientWindow windowType] isEqualToString:[ewmh EWMHWMWindowTypeUtility]];
 }
 
 + (NSUInteger)buttonStyleMaskForFrame:(XCBFrame *)frame {
@@ -575,13 +555,8 @@ static xcb_window_t primaryActiveFrameId = XCB_NONE;
 
     // Panels are titled differently (Platinum gives them a windoid bar), and
     // the theme tells them apart by this bit.
-    if (clientWindow) {
-        EWMHService *ewmh = [EWMHService sharedInstanceWithConnection:[frame connection]];
-
-        if (([self gnustepStyleMaskForWindow:clientWindow] & NSUtilityWindowMask)
-            || [[clientWindow windowType] isEqualToString:[ewmh EWMHWMWindowTypeUtility]]) {
-            styleMask |= NSUtilityWindowMask;
-        }
+    if (clientWindow && [self isUtilityClient:clientWindow]) {
+        styleMask |= NSUtilityWindowMask;
     }
 
     // Require both canClose and WM_DELETE_WINDOW (ICCCM WMProtocols) to
@@ -2219,8 +2194,7 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
 
     focusClient = [focusedFrame childWindowForKey:ClientWindow];
     if (focusClient != nil) {
-        focusIsUtility = [[focusClient windowType]
-            isEqualToString:[ewmh EWMHWMWindowTypeUtility]];
+        focusIsUtility = [self isUtilityClient:focusClient];
         focusPid = [ewmh netWMPidForWindow:focusClient];
     }
 
@@ -2257,8 +2231,7 @@ typedef NS_ENUM(NSInteger, TitleBarButtonPosition) {
             }
             client = [(XCBFrame *)candidate childWindowForKey:ClientWindow];
             if (client == nil
-                || ![[client windowType]
-                        isEqualToString:[ewmh EWMHWMWindowTypeUtility]]
+                || ![self isUtilityClient:client]
                 || [ewmh netWMPidForWindow:client] != focusPid) {
                 continue;
             }
