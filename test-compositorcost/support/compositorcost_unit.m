@@ -145,6 +145,117 @@ int CCPresentCopiesOnlyDamage(void)
     }
 }
 
+static void CCFill(xcb_window_t win, uint32_t pixel)
+{
+    xcb_connection_t *conn = [CCConnection connection];
+    xcb_change_window_attributes(conn, win, XCB_CW_BACK_PIXEL, &pixel);
+    xcb_clear_area(conn, 0, win, 0, 0, 0, 0);
+    [CCManager findCWindow:win].damaged = YES;
+}
+
+static NSData *CCScreenPicture(void)
+{
+    xcb_connection_t *conn = [CCConnection connection];
+    xcb_get_image_reply_t *reply = xcb_get_image_reply(conn,
+        xcb_get_image(conn, XCB_IMAGE_FORMAT_Z_PIXMAP, CCManager.rootPixmap, 0, 0,
+                      CCManager.screenWidth, CCManager.screenHeight, ~0u), NULL);
+    if (reply == NULL) {
+        return nil;
+    }
+    NSData *data = [NSData dataWithBytes:xcb_get_image_data(reply)
+                                  length:xcb_get_image_data_length(reply)];
+    free(reply);
+    return data;
+}
+
+// Paints what is damaged now, as performRepair does but without its frame cap.
+static void CCPaintDamage(void)
+{
+    xcb_xfixes_region_t damage = CCManager.allDamage;
+    if (damage == XCB_NONE) {
+        return;
+    }
+    CCManager.allDamage = XCB_NONE;
+    [CCManager paintAll:damage within:CCManager.allDamageBounds];
+    xcb_xfixes_destroy_region([CCConnection connection], damage);
+}
+
+// The picture after a pass of the drag against the one a full repaint gives.
+static BOOL CCDragShowsWhatARepaintShows(void)
+{
+    CCPaintDamage();
+    NSData *dragged = CCScreenPicture();
+    xcb_window_t window = CCManager.draggedWindow;
+    CCManager.draggedWindow = XCB_NONE;
+    [CCManager damageScreen];
+    CCPaintDamage();
+    NSData *repainted = CCScreenPicture();
+    CCManager.draggedWindow = window;
+    return dragged != nil && [dragged isEqual:repainted];
+}
+
+// Bit 0: frames of a drag leave the windows underneath alone.  Bit 1: the
+// screen shows the same as after a full repaint.  Bit 2: also once a window
+// underneath has changed.  Bit 3: nothing is kept when the drag is over.
+int CCDragKeepsBackdrop(void)
+{
+    @autoreleasepool {
+        if (!CCActivate()) {
+            return 0;
+        }
+        int result = 0;
+        xcb_connection_t *conn = [CCConnection connection];
+        xcb_window_t top = CCCreateWindow();
+        [CCManager registerWindow:top];
+        CCFill(CCWindow, 0x3366cc);
+        CCFill(top, 0xcc6633);
+        CCSync(conn);
+        [CCManager rebuildStackingOrderCache];
+        [CCManager damageScreen];
+        CCPaintDamage();
+        CCPaintDamage();
+
+        CCConnection.dragState = YES;
+        CCManager.draggedWindow = top;
+        [CCManager moveWindow:top x:70 y:60];
+        CCPaintDamage();
+        CCPaintDamage();
+        [CCManager moveWindow:top x:90 y:75];
+        if (CCManager.backdropWindow == top && CCManager.backdropStale.width == 0) {
+            result |= 1;
+        }
+        if (CCDragShowsWhatARepaintShows()) {
+            result |= 2;
+        }
+
+        [CCManager moveWindow:top x:100 y:80];
+        CCPaintDamage();
+        CCPaintDamage();
+        [CCManager moveWindow:top x:110 y:90];
+        CCFill(CCWindow, 0x22aa44);
+        [CCManager repairWindowFully:[CCManager findCWindow:CCWindow]];
+        CCPaintDamage();
+        [CCManager moveWindow:top x:200 y:150];
+        if (CCDragShowsWhatARepaintShows()) {
+            result |= 4;
+        }
+
+        [CCManager moveWindow:top x:120 y:90];
+        CCPaintDamage();
+        BOOL kept = CCManager.backdropPicture != XCB_NONE;
+        CCConnection.dragState = NO;
+        [CCManager moveWindow:top x:130 y:90];
+        CCPaintDamage();
+        if (kept && CCManager.backdropPicture == XCB_NONE && CCManager.backdropPixmap == XCB_NONE) {
+            result |= 8;
+        }
+        [CCManager unregisterWindow:top destroyed:YES];
+        xcb_destroy_window(conn, top);
+        CCSync(conn);
+        return result;
+    }
+}
+
 static sigjmp_buf CCWaitedOnServer;
 
 static void CCGaveUpWaiting(int sig)
