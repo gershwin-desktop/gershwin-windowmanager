@@ -4961,20 +4961,32 @@ static const double URSProjectiveEdgeMargin = 0.25;
     }
 }
 
+// Makes a missing shadow while painting.  The ring lies outside every client
+// draw, so no damage delta will ever describe it: the strips are painted only
+// where the refreshed region reaches and the present only stages what was
+// damaged.  Without damaging the extents here a new shadow shows partially or
+// never reaches the screen.  The menu bar is the window that hits this: its
+// shadow is made long after it mapped (it is probed for transparency only once
+// it has drawn), and on a slow machine nothing else repaints below it later.
+// Only when a shadow was made: a window that has none, like the Dock, would be
+// damaged on every paint, and each paint's completion starts the next one.  A
+// window whose background is still undecided gets its shadow on the paint that
+// its first damage event starts anyway.
+- (void)ensureShadowForWindow:(URSCompositeWindow *)cw {
+    if (cw.shadowPicture != XCB_NONE || [self.connection resizeState]) {
+        return;
+    }
+    [self createShadowForWindow:cw];
+    if (cw.shadowPicture != XCB_NONE) {
+        [self damageWindowArea:cw];
+    }
+}
+
 // Paint the Menu.app shadow in strips around the window rectangle so it
 // never overlays the menu bar itself.
 - (void)paintMenuShadow:(URSCompositeWindow *)cw {
     xcb_connection_t *conn = [self.connection connection];
 
-    if (cw.shadowPicture == XCB_NONE && ![self.connection resizeState]) {
-        [self createShadowForWindow:cw];
-        // Same reason as in paintWindow: - the ring is outside every client
-        // draw, so nothing else will stage it for the present.  And only when
-        // there is a shadow, as there.
-        if (cw.shadowPicture != XCB_NONE) {
-            [self damageWindowArea:cw];
-        }
-    }
     if (cw.shadowPicture == XCB_NONE) return;
     if (!cw.damaged) return;
 
@@ -5191,8 +5203,8 @@ static const double URSProjectiveEdgeMargin = 0.25;
     }
     // Ensure shadow exists before the main loop (paintWindow: skips
     // shadow creation for the Menu.app due to the skip condition).
-    if (menuCW && menuCW.shadowPicture == XCB_NONE && ![self.connection resizeState]) {
-        [self createShadowForWindow:menuCW];
+    if (menuCW) {
+        [self ensureShadowForWindow:menuCW];
     }
     BOOL menuShadowPainted = NO;
     BOOL veilPainted = NO;
@@ -6412,24 +6424,7 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
             [self discardShadowForWindow:cw];
         }
 
-        if (cw.shadowPicture == XCB_NONE && ![self.connection resizeState]) {
-            [self createShadowForWindow:cw];
-            // The ring lies outside every client draw, so no damage delta
-            // will ever describe it.  paintAll: paints the strips only where
-            // freshRegion reaches and the present only stages what was
-            // damaged, so without this the new shadow shows up partially -
-            // or never reaches the screen at all.
-            // Only when there is a shadow to show.  A window that has none,
-            // like the Dock, was damaged here on every paint, and each paint's
-            // completion started the next one: the compositor repainted and
-            // presented continuously for nothing.  A window whose background
-            // is still undecided (it is probed once it has been painted, see
-            // createShadowForWindow:) gets its shadow on the paint that its
-            // first damage event starts anyway.
-            if (cw.shadowPicture != XCB_NONE) {
-                [self damageWindowArea:cw];
-            }
-        }
+        [self ensureShadowForWindow:cw];
     }
 #endif
 
