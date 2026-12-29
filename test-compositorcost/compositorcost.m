@@ -9,6 +9,9 @@
  * Painting a frame only sends requests.  Asking the server for the bounds
  * of the damage made every frame wait for the server to catch up first.
  *
+ * A buffer of the flip chain misses only what was damaged since its last
+ * turn.  Losing track of that copied the whole screen for every frame.
+ *
  * The ARC-compiled unit under test lives in support/compositorcost_unit.m
  * (Testing.h's PASS macro is not ARC-safe).  Needs a live X server (DISPLAY
  * set).
@@ -27,6 +30,7 @@ extern int CCReady(void);
 extern int CCMoveKeepsStackingOrder(void);
 extern int CCRestackDirtiesStackingOrder(void);
 extern int CCLookupFindsTheCompositor(void);
+extern int CCPresentCopiesOnlyDamage(void);
 extern int CCPaintAsksTheServerNothing(void);
 
 int main(int argc, char **argv)
@@ -55,6 +59,7 @@ int main(int argc, char **argv)
   PASS(CCMoveKeepsStackingOrder(), "moving a window keeps the cached stacking order");
   PASS(CCRestackDirtiesStackingOrder(), "restacking a window still refreshes it");
   PASS(CCLookupFindsTheCompositor(), "the xcb layer finds the compositor, and whether it composites");
+  PASS(CCPresentCopiesOnlyDamage(), "a presented frame copies the damage, not the whole screen");
   PASS(CCPaintAsksTheServerNothing(), "painting damage does not wait for the X server");
   END_SET("compositor cost")
 
