@@ -98,6 +98,7 @@ WINDOWMANAGER_OBJC_FILES = \
 		URSFlipSidePlan.m \
 		URSCloseRequestPlan.m \
 		URSZoomPlan.m \
+		URSWindowAnimation.m \
 		URSFlipSideOrphans.m \
 		URSFlipSideController.m \
 		GSThemeTitleBar.m \

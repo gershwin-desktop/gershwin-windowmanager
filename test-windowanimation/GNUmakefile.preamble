@@ -1,0 +1,5 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+ADDITIONAL_INCLUDE_DIRS += -I../WindowManager
+# The animation math is plain Foundation, built with ARC like the window manager
+windowanimation_OBJC_FILES += ../WindowManager/URSWindowAnimation.m
+../WindowManager/URSWindowAnimation.m_FILE_FLAGS += -fobjc-arc

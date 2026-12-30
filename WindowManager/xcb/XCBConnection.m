@@ -7,6 +7,7 @@
 //
 
 #import "XCBConnection.h"
+#import "URSWindowAnimation.h"
 #import "URSDocumentWindow.h"
 #import "URSTransientStacking.h"
 #import "EWMHService.h"
@@ -1723,7 +1724,6 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
     // deleted below, so a plain re-map such as unminimize (no fresh property)
     // still gets its own separate restore animation, not a birth.
     XCBRect startRect = XCBInvalidRect;
-    NSTimeInterval duration = 0.22;
     BOOL suppressAnimation = NO;
     BOOL foundBirthAtom = NO;
 
@@ -1759,9 +1759,6 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
                         startRect.position.y = data[WINDOW_BIRTH_IDX_SRC_Y];
                         startRect.size.width = data[WINDOW_BIRTH_IDX_SRC_W];
                         startRect.size.height = data[WINDOW_BIRTH_IDX_SRC_H];
-                        // Expanding from a source rect is a more deliberate
-                        // effect than the default 90% grow.
-                        duration = 0.2;
                     }
                 }
                 // Delete the property so it doesn't persist past birth.
@@ -1818,14 +1815,13 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
             XCBMakePoint((int16_t)(cx - startW * 0.5),
                          (int16_t)(cy - startH * 0.5)),
             XCBMakeSize((uint16_t)startW, (uint16_t)startH));
-        duration = 0.11;
     }
 
 
     [compositor animateWindowTransition:frameId
                                fromRect:startRect
                                  toRect:windowRect
-                               duration:duration
+                               duration:URSWindowOpenCloseDuration
                                    fade:YES];
 }
 
@@ -3007,7 +3003,7 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
             [compositor animateWindowTransition:[target window]
                                         fromRect:startRect
                                           toRect:targetRect
-                                        duration:0.20
+                                        duration:URSWindowOpenCloseDuration
                                             fade:YES
                                       completion:hideWindows];
             return;
@@ -3023,7 +3019,7 @@ static BOOL URSIsOwnAppKitWindow(xcb_window_t win)
             [compositor animateWindowTransition:[target window]
                                         fromRect:startRect
                                           toRect:centerRect
-                                        duration:0.20
+                                        duration:URSWindowOpenCloseDuration
                                             fade:YES
                                       completion:hideWindows];
             return;

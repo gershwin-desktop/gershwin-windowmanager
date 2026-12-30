@@ -32,6 +32,7 @@
 #import <xcb/damage.h>
 #import <xcb/present.h>
 #import "URSFramePacer.h"
+#import "URSWindowAnimation.h"
 #import "URSBackgroundRender.h"
 #import <xcb/shm.h>
 #import <xcb/randr.h>
@@ -60,7 +61,10 @@ static const NSTimeInterval URSPresentIdleSeconds = 5.0;
 // that report, so an animation, which runs by the clock, lost all its frames
 // to the wait. After this long an animation paints on, into the frame that is
 // still in flight (see -copyIntoPendingPresent:).
-static const NSTimeInterval URSPresentStallSeconds = 0.05;
+// The limit is far above what a busy GPU needs for a frame: painting into the
+// frame in flight while the GPU is only slow queues more work behind it, and
+// every queued frame reaches the screen later than the one before.
+static const NSTimeInterval URSPresentStallSeconds = 0.25;
 // The longest step an effect that plays every frame may take between two
 // paints: two 60 Hz frames, so a stall slows it rather than skipping it.
 static const NSTimeInterval URSEffectMaxFrameGap = 2.0 / 60.0;
@@ -188,6 +192,10 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 @property (assign, nonatomic) NSTimeInterval animationDuration;
 @property (assign, nonatomic) XCBRect animationStartRect;
 @property (assign, nonatomic) XCBRect animationEndRect;
+// Where a running rect animation is drawn in the current pass, and how far it
+// is; set by stepRectAnimations so the damage and the painting agree.
+@property (assign, nonatomic) NSRect animationFrame;
+@property (assign, nonatomic) double animationProgress;
 // Completion callback fired from finishAnimationForWindow:
 @property (copy, nonatomic) dispatch_block_t animationCompletion;
 // A minimized window shown live in its Dock tile (see
@@ -3317,13 +3325,81 @@ static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b)
                      e.position.x + (int16_t)e.size.width) + 2 * cw.borderWidth;
     int16_t y2 = MAX(s.position.y + (int16_t)s.size.height,
                      e.position.y + (int16_t)e.size.height) + 2 * cw.borderWidth;
-    uint16_t shadowPad = self.gaussianSize + abs(SHADOW_OFFSET_X);
+    return [self shadowPaddedRectFromX:x1 y:y1 toX:x2 y:y2];
+}
+
+- (xcb_rectangle_t)shadowPaddedRectFromX:(int)x1 y:(int)y1 toX:(int)x2 y:(int)y2 {
+    int shadowPad = self.gaussianSize + abs(SHADOW_OFFSET_X);
     x1 -= shadowPad;
     y1 -= shadowPad;
     x2 += shadowPad;
     y2 += shadowPad;
-    xcb_rectangle_t r = { x1, y1, (uint16_t)(x2 - x1), (uint16_t)(y2 - y1) };
+    xcb_rectangle_t r = { (int16_t)x1, (int16_t)y1,
+                          (uint16_t)(x2 - x1), (uint16_t)(y2 - y1) };
     return r;
+}
+
+// A rect animation, as opposed to an effect or a mesh that paints itself.
+- (BOOL)isRectAnimating:(URSCompositeWindow *)cw {
+    return cw.animating && !cw.effect && !cw.deformation &&
+        FnCheckXCBRectIsValid(cw.animationStartRect) &&
+        FnCheckXCBRectIsValid(cw.animationEndRect);
+}
+
+- (URSWindowAnimationStyle)animationStyleOfWindow:(URSCompositeWindow *)cw {
+    if (cw.animatingShrink) {
+        return URSWindowAnimationResizing;
+    }
+    if (cw.animatingMinimize) {
+        return URSWindowAnimationMinimizing;
+    }
+    return cw.closeAnimating ? URSWindowAnimationClosing : URSWindowAnimationOpening;
+}
+
+// The pixels one frame of a rect animation covers, shadow included.
+- (xcb_rectangle_t)damageRectForAnimationFrame:(NSRect)frame {
+    return [self shadowPaddedRectFromX:(int)floor(NSMinX(frame))
+                                     y:(int)floor(NSMinY(frame))
+                                   toX:(int)ceil(NSMaxX(frame))
+                                     y:(int)ceil(NSMaxY(frame))];
+}
+
+- (void)setAnimationFrameOfWindow:(URSCompositeWindow *)cw now:(NSTimeInterval)now {
+    XCBRect s = cw.animationStartRect;
+    XCBRect e = cw.animationEndRect;
+    cw.animationProgress = [URSWindowAnimation progressFromStart:cw.animationStart
+                                                        duration:cw.animationDuration
+                                                             now:now];
+    cw.animationFrame = [URSWindowAnimation
+        frameFrom:NSMakeRect(s.position.x, s.position.y, s.size.width, s.size.height)
+               to:NSMakeRect(e.position.x, e.position.y, e.size.width, e.size.height)
+         progress:cw.animationProgress
+            style:[self animationStyleOfWindow:cw]];
+}
+
+// Moves every rect animation to the current time and damages only what the
+// frame left and what it now covers, not the whole path: on a slow GPU the
+// size of the repainted area is what sets the frame rate.
+- (void)stepRectAnimations {
+    if (self.activeAnimations == 0) {
+        return;
+    }
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    for (URSCompositeWindow *cw in [self.cwindows allValues]) {
+        if (![self isRectAnimating:cw]) {
+            continue;
+        }
+        xcb_rectangle_t rects[3];
+        uint32_t count = 0;
+        rects[count++] = [self damageRectForAnimationFrame:cw.animationFrame];
+        [self setAnimationFrameOfWindow:cw now:now];
+        rects[count++] = [self damageRectForAnimationFrame:cw.animationFrame];
+        // The last frame is the window itself at rest.
+        if (cw.animationProgress >= 1.0) {
+            rects[count++] = [self windowExtentsRect:cw];
+        }
+        [self addDamageRects:rects count:count];
+    }
 }
 
 /* Is this root child the Menu.app menu bar?  The bar spans the whole screen
@@ -3419,6 +3495,7 @@ static inline BOOL URSWindowLooksLikeMenuBar(int16_t y, uint16_t width,
     // Stepped before the damage is taken, so the area of the new mesh is
     // part of what this pass repaints.
     [self stepDeformations];
+    [self stepRectAnimations];
 
     xcb_xfixes_region_t damage = self.allDamage;
     xcb_rectangle_t bounds = self.allDamageBounds;
@@ -3479,19 +3556,6 @@ static inline double URSClampDouble(double value, double min, double max) {
     return value;
 }
 
-static inline double URSEaseSmooth(double t) {
-    return t * t * (3.0 - (2.0 * t));
-}
-
-// Cubic ease-out: f(t) = 1 - (1 - t)^3
-// Per PRD Section 9 Phase 4 — fast start, gradual finish.
-// Used for window birth animations; produces a natural feel of
-// the window expanding from the icon with no overshoot or bounce.
-static inline double URSEaseOutCubic(double t) {
-    double oneMinusT = 1.0 - t;
-    return 1.0 - (oneMinusT * oneMinusT * oneMinusT);
-}
-
 // Returned by fadeMaskForWindow: for a window faded out completely.  No
 // picture id the server hands out has all bits set.
 static const xcb_render_picture_t URSFadedAway = UINT32_MAX;
@@ -3546,10 +3610,15 @@ static inline xcb_render_transform_t URSIdentityTransform(void) {
     }
     for (URSCompositeWindow *cw in [self.cwindows allValues]) {
         if (!cw.animating) continue;
-        if (!cw.effect && !cw.deformation &&
-            (!FnCheckXCBRectIsValid(cw.animationStartRect) ||
-             !FnCheckXCBRectIsValid(cw.animationEndRect))) continue;
-        xcb_rectangle_t r = [self animationUnionRect:cw];
+        xcb_rectangle_t r;
+        if (cw.effect || cw.deformation) {
+            r = [self animationUnionRect:cw];
+        } else if ([self isRectAnimating:cw]) {
+            // Only so that a pass runs; stepRectAnimations adds the new frame.
+            r = [self damageRectForAnimationFrame:cw.animationFrame];
+        } else {
+            continue;
+        }
         [self addDamageRects:&r count:1];
     }
     [self performRepairNow];
@@ -3880,8 +3949,12 @@ static const NSTimeInterval URSLiveMiniatureMinInterval = 1.0 / 30.0;
         cw.needsPictureCreation = YES;
     }
 
+    [self setAnimationFrameOfWindow:cw now:now];
+    xcb_rectangle_t rects[2] = { [self windowExtentsRect:cw],
+                                 [self damageRectForAnimationFrame:cw.animationFrame] };
+    [self addDamageRects:rects count:2];
     [self startAnimationTimerIfNeeded];
-    [self scheduleComposite];
+    [self scheduleRepair];
 }
 
 - (void)playEffect:(id<URSWindowEffect>)effect onWindow:(xcb_window_t)windowId {
@@ -4717,6 +4790,12 @@ static const double URSProjectiveEdgeMargin = 0.25;
     }
 
     BOOL wasMinimized = cw.animatingMinimize;
+    BOOL wasRectAnimation = [self isRectAnimating:cw];
+    xcb_rectangle_t leftBehind[2];
+    if (wasRectAnimation) {
+        leftBehind[0] = [self damageRectForAnimationFrame:cw.animationFrame];
+        leftBehind[1] = [self windowExtentsRect:cw];
+    }
 
     cw.animating = NO;
     cw.animatingMinimize = NO;
@@ -4786,7 +4865,11 @@ static const double URSProjectiveEdgeMargin = 0.25;
         self.stackingOrderDirty = YES;
     }
 
-    [self damageScreen];
+    if (wasRectAnimation) {
+        [self addDamageRects:leftBehind count:2];
+    } else {
+        [self damageScreen];
+    }
     [self scheduleRepair];
     [self stopAnimationTimerIfIdle];
 }
@@ -6284,106 +6367,17 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
             destW = NSWidth(paint);
             destH = NSHeight(paint);
         }
-    } else if (animating && FnCheckXCBRectIsValid(cw.animationStartRect) &&
-        FnCheckXCBRectIsValid(cw.animationEndRect) && cw.animationDuration > 0.0) {
-        double t = (now - cw.animationStart) / cw.animationDuration;
-        t = URSClampDouble(t, 0.0, 1.0);
-        BOOL wasMinimize = cw.animatingMinimize;
-        BOOL isShrink = cw.animatingShrink;
+    } else if (animating && [self isRectAnimating:cw]) {
+        destX = NSMinX(cw.animationFrame);
+        destY = NSMinY(cw.animationFrame);
+        destW = NSWidth(cw.animationFrame);
+        destH = NSHeight(cw.animationFrame);
 
-        // Determine ease curve per PRD:
-        // - Minimize: smoothstep f(t)=t²(3-2t)               — symmetric ease-in-out
-        // - Everything else (birth, restore, maximize, shrink/unmaximize):
-        //   cubic ease-out f(t)=1-(1-t)^3.  Shrink is the exact reverse of
-        //   maximize, so it shares maximize's curve.
-        double ease;
-        if (wasMinimize) {
-            ease = URSEaseSmooth(t);
-        } else {
-            ease = URSEaseOutCubic(t);
-        }
-
-        // Log the first frame of animation to help debugging (not spammy)
-        //if (t < 0.02) {
-            //NSLog(@"[Compositor] Animation started for window %u startRect={%d,%d,%hu,%hu} endRect={%d,%d,%hu,%hu} duration=%.2f isBirth=%d",
-                  //cw.windowId,
-                  //(int)cw.animationStartRect.position.x, (int)cw.animationStartRect.position.y, cw.animationStartRect.size.width, cw.animationStartRect.size.height,
-                  //(int)cw.animationEndRect.position.x, (int)cw.animationEndRect.position.y, cw.animationEndRect.size.width, cw.animationEndRect.size.height,
-                  //cw.animationDuration, (int)isBirthAnimation);
-        //}
-
-        double startW = fmax(1.0, (double)cw.animationStartRect.size.width);
-        double startH = fmax(1.0, (double)cw.animationStartRect.size.height);
-        double endW = fmax(1.0, (double)cw.animationEndRect.size.width);
-        double endH = fmax(1.0, (double)cw.animationEndRect.size.height);
-
-        double startCenterX = cw.animationStartRect.position.x + (startW * 0.5);
-        double endCenterX = cw.animationEndRect.position.x + (endW * 0.5);
-        double currentCenterX = startCenterX + (endCenterX - startCenterX) * ease;
-
-        double startBottom = cw.animationStartRect.position.y + startH;
-        double endBottom = cw.animationEndRect.position.y + endH;
-        double currentBottom = startBottom + (endBottom - startBottom) * ease;
-
-        double currentW, currentH;
-
-        if (isShrink) {
-            // Shrink (unmaximize) is the exact reverse of maximize: move the
-            // rect linearly from start (maximized) to end (restored) so it
-            // lands precisely on the target.  Using the aspect-preserving
-            // scale below would stop at the wrong size whenever the maximized
-            // and restored rects have different aspects, then snap/jump to the
-            // final rect when the animation ends.
-            currentW = startW + (endW - startW) * ease;
-            currentH = startH + (endH - startH) * ease;
-        } else {
-            // Always preserve the aspect ratio of the actual WINDOW throughout
-            // the animation, regardless of the source rect (icon, or the
-            // _WINDOW_BIRTH_ANIMATION atom rect, which may have any aspect).
-            // For opens (birth/restore) the window is the end rect; for minimize
-            // the window is the start rect.  Using max(start,end) per axis
-            // would distort the shape whenever the source rect is larger than
-            // the window in one dimension.
-            double naturalW, naturalH;
-            if (wasMinimize || cw.closeAnimating) {
-                // Minimize AND close shrink FROM the window's natural size
-                // (the start rect) down to the icon.  Close is the exact
-                // reverse of birth: using end as natural would render the
-                // window at icon size from the very first frame, which reads
-                // as an instant vanish.
-                naturalW = startW;
-                naturalH = startH;
-            } else {
-                naturalW = endW;
-                naturalH = endH;
+        if (cw.animationProgress >= 1.0) {
+            if (cw.animatingMinimize) {
+                [self finishAnimationForWindow:cw];
+                return NO;
             }
-            double rawW = startW + (endW - startW) * ease;
-            double rawH = startH + (endH - startH) * ease;
-            double scaleFromNaturalW = rawW / naturalW;
-            double scaleFromNaturalH = rawH / naturalH;
-            // Always scale the picture uniformly, preserving the window's
-            // natural aspect, and never exceed the window's own size.  For
-            // opens (birth, maximize) this makes the window grow to fill; for
-            // minimize it makes the window close in on the icon.
-            double uniformScale = fmin(scaleFromNaturalW, scaleFromNaturalH);
-            uniformScale = fmax(0.01, uniformScale);   // never smaller than 1%
-            uniformScale = fmin(1.0, uniformScale);    // never larger than the window
-
-            currentW = naturalW * uniformScale;
-            currentH = naturalH * uniformScale;
-        }
-
-        destW = fmax(1.0, currentW);
-        destH = fmax(1.0, currentH);
-        destX = currentCenterX - (destW * 0.5);
-        destY = currentBottom - destH;
-
-        if (t >= 1.0 && wasMinimize) {
-            [self finishAnimationForWindow:cw];
-            return NO;
-        }
-
-        if (t >= 1.0) {
             [self settleGeometryAfterAnimation:cw];
             animating = NO;
             destX = cw.x;
@@ -6499,7 +6493,6 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
         xcb_render_picture_t alphaMask = XCB_NONE;
 
         if (animating || presented) {
-            double t = URSClampDouble((now - cw.animationStart) / cw.animationDuration, 0.0, 1.0);
             double srcW = fmax(1.0, (double)cw.width + (2.0 * (double)cw.borderWidth));
             double srcH = fmax(1.0, (double)cw.height + (2.0 * (double)cw.borderWidth));
             double sx = srcW / (double)destWInt;
@@ -6507,20 +6500,8 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
 
             double alpha = 1.0;
             if (animating && cw.animatingFade) {
-                if (cw.animatingMinimize || cw.closeAnimating) {
-                    // Minimize/close: fade OUT (start opaque, end transparent).
-                    // Close must fade out, not in like birth, or the window
-                    // begins fully transparent and reads as an instant vanish.
-                    alpha = 1.0 - (t * t);
-                } else {
-                    // Window-open animation (map/birth): fade IN from fully
-                    // transparent.  A cubic ease-out makes the window opaque
-                    // much sooner than the quadratic curve, so it reads as a
-                    // quick materialization rather than a lingering ghost.
-                    double oneMinusT = 1.0 - t;
-                    alpha = 1.0 - (oneMinusT * oneMinusT * oneMinusT);
-                }
-                alpha = URSClampDouble(alpha, 0.0, 1.0);
+                alpha = [URSWindowAnimation opacityAtProgress:cw.animationProgress
+                                                        style:[self animationStyleOfWindow:cw]];
             }
 
             xcb_render_transform_t transform = URSIdentityTransform();

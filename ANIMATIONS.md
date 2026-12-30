@@ -136,13 +136,14 @@ ends at once, so its completion runs.  Completions leave a frame alone that
 - Birth action:
   - Reads `_WINDOW_BIRTH_ANIMATION` from the client window.
   - Deletes the property after reading.
-  - If the property has a valid source rect, animates from it (0.20s);
-    otherwise grows from 90% of the final size (0.11s).
+  - If the property has a valid source rect, animates from it;
+    otherwise grows from 90% of the final size.  Open and close both take
+    `URSWindowOpenCloseDuration` (150 ms, as in GNOME Shell).
   - Honours `animationType == 1` (NoAnimation) by skipping the animation.
   - Skips desktop windows and windows adopted at startup.
 - Close action: the animation runs on the **frame** composite window (the
   compositor only paints top-level windows), shrinking from `natural = start`
-  to the icon rect with a fade-out, over 0.20s (matching birth).  The frozen
+  to the icon rect with a fade-out, over the same 150 ms as birth.  The frozen
   snapshot is protected from the compositor's four picture-recreation paths
   (damage notify, expose, focus-change invalidation, and lazy picture
   creation) so the animation never repaints an empty live drawable.
@@ -152,6 +153,9 @@ ends at once, so its completion runs.  Completions leave a frame alone that
 
 ### Compositing mode (smooth transition)
 - File: gershwin-windowmanager/WindowManager/URSCompositingManager.m
+- Timing and geometry: `URSWindowAnimation`.  Progress is read from the
+  clock, so a slow GPU shows fewer frames instead of a longer animation.
+  Each pass damages only the previous and the current frame.
 - Methods: `animateWindowTransition:fromRect:toRect:duration:fade:`,
   `captureCloseSnapshotNowForWindow:`, `setCloseAnimating:forWindow:`
 - Behavior: animated scale/position with fade-in from transparent for birth;
