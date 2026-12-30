@@ -46,6 +46,7 @@ WINDOWMANAGER_OBJC_FILES = \
 		URSShowDesktopController.m \
 		URSLiveMiniatureLayout.m \
 		URSSequenceWatch.m \
+		URSQueuedEvents.m \
 		URSTransparencyProbe.m \
 		URSCompositorSelection.m \
 		URSLiveMiniatureController.m \

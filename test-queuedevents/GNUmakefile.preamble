@@ -1,0 +1,6 @@
+GNUSTEP_INSTALLATION_DOMAIN = SYSTEM
+# Talks to a real X server.  The class is built with ARC like the window manager.
+ADDITIONAL_INCLUDE_DIRS += -I../WindowManager
+ADDITIONAL_LDFLAGS += -lxcb
+queuedevents_OBJC_FILES += ../WindowManager/URSQueuedEvents.m
+../WindowManager/URSQueuedEvents.m_FILE_FLAGS += -fobjc-arc

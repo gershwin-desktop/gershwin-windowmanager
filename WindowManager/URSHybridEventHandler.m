@@ -19,6 +19,7 @@
 #import <errno.h>
 #import <string.h>
 #import "URSProfiler.h"
+#import "URSQueuedEvents.h"
 #import "URSSequenceWatch.h"
 #import "xcb/services/TitleBarSettingsService.h"
 #import <GNUstepGUI/GSTheme.h>
@@ -215,6 +216,7 @@ static CGFloat WMLastScaleFactor = 1.0;
 @synthesize connection;
 @synthesize selectionManagerWindow;
 @synthesize xcbEventsIntegrated;
+@synthesize queuedEvents;
 @synthesize nsRunLoopActive;
 @synthesize eventCount;
 @synthesize windowSwitcher;
@@ -797,12 +799,29 @@ static CGFloat WMLastScaleFactor = 1.0;
                      watcher:self
                      forMode:NSModalPanelRunLoopMode];
 
+    // An event read into memory while a reply was awaited leaves nothing on
+    // the socket to wake the run loop: without this, a click that came just
+    // then was handled only with the next event.
+    __weak URSHybridEventHandler *weakSelf = self;
+    self.queuedEvents =
+        [[URSQueuedEvents alloc] initWithConnection:[connection connection]
+                                            handler:^{
+                                                [weakSelf processAvailableXCBEvents];
+                                            }];
+    [self.queuedEvents addToRunLoop:currentRunLoop forModes:[self eventModes]];
+
     self.xcbEventsIntegrated = YES;
 
     // Start monitoring for XCB events immediately
     [self performSelector:@selector(processAvailableXCBEvents)
                withObject:nil
                afterDelay:0.1];
+}
+
+- (NSArray *)eventModes
+{
+    return @[NSDefaultRunLoopMode, NSRunLoopCommonModes, NSEventTrackingRunLoopMode,
+             NSModalPanelRunLoopMode];
 }
 
 - (void)teardownXCBEventIntegration
@@ -814,11 +833,8 @@ static CGFloat WMLastScaleFactor = 1.0;
     int xcbFD = xcb_get_file_descriptor([connection connection]);
     if (xcbFD >= 0) {
         NSRunLoop *currentRunLoop = [NSRunLoop currentRunLoop];
-        NSArray *modes = @[NSDefaultRunLoopMode,
-                           NSRunLoopCommonModes,
-                           NSEventTrackingRunLoopMode,
-                           NSModalPanelRunLoopMode];
-        for (NSString *mode in modes) {
+        [self.queuedEvents removeFromRunLoop:currentRunLoop forModes:[self eventModes]];
+        for (NSString *mode in [self eventModes]) {
             [currentRunLoop removeEvent:(void*)(uintptr_t)xcbFD
                                    type:ET_RDESC
                                 forMode:mode
@@ -1036,7 +1052,7 @@ static URSSequenceWatch URSWindowManagerSequenceWatch;
     // one taken past the limit was never handled.  Losing a client's withdraw
     // request that way left a quickly passed menu on the screen for good.
     while (eventsProcessed < maxEventsPerCall &&
-           (e = xcb_poll_for_event([connection connection]))) {
+           (e = [self.queuedEvents nextEvent])) {
         eventsProcessed++;
         URSSequenceWatchPacket(&URSWindowManagerSequenceWatch, [connection connection], e);
 

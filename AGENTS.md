@@ -59,6 +59,9 @@ GNUstep-based Gershwin desktop. Objective-C + XCB (no GNUstep display server).
 - An application resizing its own window takes the frame's resize zones and
   corner outline along: `gnustep-tests test-clientresize` (needs a live X
   server with the window manager running).
+- An event that was read into memory while a reply was awaited is handled at
+  once, not with the next one: `gnustep-tests test-queuedevents` (needs a live
+  X server, `DISPLAY` set).
 - A window made override-redirect after it was created (GNUstep creates
   every window managed) is taken for one when it is shown, without a shadow:
   `gnustep-tests test-lateoverride` (needs a live X server, `DISPLAY` set).

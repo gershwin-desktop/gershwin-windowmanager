@@ -31,6 +31,8 @@
 #import "URSFlipSideController.h"
 #import "URSWobblyWindowsController.h"
 
+@class URSQueuedEvents;
+
 @interface URSHybridEventHandler : NSObject <NSApplicationDelegate, RunLoopEvents, URSFlipSideFraming,
                                              XCBCloseRequestRouting>
 
@@ -43,6 +45,7 @@
 
 // Event loop bookkeeping
 @property (assign, nonatomic) BOOL xcbEventsIntegrated;
+@property (strong, nonatomic) URSQueuedEvents *queuedEvents;
 @property (assign, nonatomic) BOOL nsRunLoopActive;
 @property (assign, nonatomic) NSUInteger eventCount;
 // Set once the XCB connection has been found unusable, so the fatal path runs
