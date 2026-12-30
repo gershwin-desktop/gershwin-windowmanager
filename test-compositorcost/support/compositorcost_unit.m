@@ -95,6 +95,56 @@ static void CCSync(xcb_connection_t *conn)
     free(xcb_get_input_focus_reply(conn, xcb_get_input_focus(conn), NULL));
 }
 
+// The other cases only need the bookkeeping; painting needs the root buffer
+// and pictures that activating creates.
+static BOOL CCActivate(void)
+{
+    if (CCManager.rootBuffer != XCB_NONE) {
+        return YES;
+    }
+    CCManager.compositingActive = NO;
+    return [CCManager activateCompositing] && CCManager.rootBuffer != XCB_NONE;
+}
+
+static BOOL CCRegionLiesWithin(xcb_xfixes_region_t region, xcb_rectangle_t box)
+{
+    xcb_connection_t *conn = [CCConnection connection];
+    if (region == XCB_NONE) {
+        return NO;
+    }
+    xcb_xfixes_fetch_region_reply_t *reply =
+        xcb_xfixes_fetch_region_reply(conn, xcb_xfixes_fetch_region(conn, region), NULL);
+    if (reply == NULL) {
+        return NO;
+    }
+    xcb_rectangle_t e = reply->extents;
+    free(reply);
+    return e.width == 0 || e.height == 0 ||
+        (e.x >= box.x && e.y >= box.y &&
+         e.x + e.width <= box.x + box.width && e.y + e.height <= box.y + box.height);
+}
+
+// Once both buffers of the flip chain have been filled, each one misses only
+// what was damaged since its last turn.
+int CCPresentCopiesOnlyDamage(void)
+{
+    @autoreleasepool {
+        if (!CCActivate() || !CCManager.presentAvailable) {
+            return 0;
+        }
+        xcb_connection_t *conn = [CCConnection connection];
+        xcb_rectangle_t small = { 10, 10, 30, 20 };
+        for (int i = 0; i < 4; i++) {
+            xcb_xfixes_region_t damage = xcb_generate_id(conn);
+            xcb_xfixes_create_region(conn, damage, 1, &small);
+            [CCManager paintAll:damage within:small];
+            xcb_xfixes_destroy_region(conn, damage);
+        }
+        return CCRegionLiesWithin(CCManager.presentPendingDamage0, small) &&
+            CCRegionLiesWithin(CCManager.presentPendingDamage1, small);
+    }
+}
+
 static sigjmp_buf CCWaitedOnServer;
 
 static void CCGaveUpWaiting(int sig)
@@ -111,10 +161,7 @@ int CCPaintAsksTheServerNothing(void)
 {
     @autoreleasepool {
         URSCompositeWindow *cw = [CCManager findCWindow:CCWindow];
-        // The other cases only need the bookkeeping; painting needs the
-        // root buffer and pictures that activating creates.
-        CCManager.compositingActive = NO;
-        if (![CCManager activateCompositing] || CCManager.rootBuffer == XCB_NONE) {
+        if (!CCActivate()) {
             return 0;
         }
         // A first pass settles what is created once (pictures, the stacking

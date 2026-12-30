@@ -5472,12 +5472,11 @@ static const double URSProjectiveEdgeMargin = 0.25;
             if (region != XCB_NONE) {
                 xcb_xfixes_union_region(conn, copyRegion, region, copyRegion);
             }
-            xcb_xfixes_destroy_region(conn, pending);
-            if (idx == 0) {
-                self.presentPendingDamage0 = XCB_NONE;
-            } else {
-                self.presentPendingDamage1 = XCB_NONE;
-            }
+            // This buffer is up to date once the copy is done.  It has to
+            // start over with an empty region: without one its next turn
+            // counts as unknown content and copies the whole screen, which
+            // costs a weak GPU most of a refresh period on every frame.
+            xcb_xfixes_set_region(conn, pending, 0, NULL);
         } else {
             // Defensive: without a pending accumulator this buffer's
             // content state is unknown — refresh it fully.
