@@ -31,6 +31,7 @@ extern int CCMoveKeepsStackingOrder(void);
 extern int CCRestackDirtiesStackingOrder(void);
 extern int CCLookupFindsTheCompositor(void);
 extern int CCPresentCopiesOnlyDamage(void);
+extern int CCDragKeepsBackdrop(void);
 extern int CCPaintAsksTheServerNothing(void);
 
 int main(int argc, char **argv)
@@ -60,6 +61,11 @@ int main(int argc, char **argv)
   PASS(CCRestackDirtiesStackingOrder(), "restacking a window still refreshes it");
   PASS(CCLookupFindsTheCompositor(), "the xcb layer finds the compositor, and whether it composites");
   PASS(CCPresentCopiesOnlyDamage(), "a presented frame copies the damage, not the whole screen");
+  int drag = CCDragKeepsBackdrop();
+  PASS(drag & 1, "a frame of a drag leaves the windows underneath alone");
+  PASS(drag & 2, "a drag shows what a full repaint shows");
+  PASS(drag & 4, "a change under the dragged window shows during the drag");
+  PASS(drag & 8, "nothing is kept once the drag is over");
   PASS(CCPaintAsksTheServerNothing(), "painting damage does not wait for the X server");
   END_SET("compositor cost")
 

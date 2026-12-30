@@ -255,6 +255,13 @@ static const NSTimeInterval URSStartupHoldLimit = 1.0;
 @property (strong, nonatomic) URSCompositorSelection *compositorSelection;
 @property (assign, nonatomic) xcb_window_t outputWindow;         // Child of overlay for actual rendering
 @property (assign, nonatomic) xcb_render_picture_t rootPicture;
+// What lies under the window that is being dragged, kept while the drag lasts.
+@property (assign, nonatomic) xcb_window_t draggedWindow;
+@property (assign, nonatomic) xcb_window_t backdropWindow;
+@property (assign, nonatomic) xcb_pixmap_t backdropPixmap;
+@property (assign, nonatomic) xcb_render_picture_t backdropPicture;
+@property (assign, nonatomic) xcb_rectangle_t backdropStale;
+@property (assign, nonatomic) BOOL damageSparesBackdrop;
 @property (assign, nonatomic) xcb_render_picture_t rootBuffer;   // Double buffer
 @property (assign, nonatomic) xcb_render_picture_t blackPicture; // Solid black for shadows
 @property (assign, nonatomic) xcb_pixmap_t rootPixmap;           // Backing pixmap for buffer
@@ -2415,8 +2422,14 @@ static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b)
             }
         }
         
+        if ([self.connection dragState] && cw.windowId == [[self.connection draggedFrame] window]) {
+            self.draggedWindow = cw.windowId;
+        }
+
         // Create a single region covering both areas
+        self.damageSparesBackdrop = (cw.windowId == self.backdropWindow);
         [self addDamageRects:rects count:2];
+        self.damageSparesBackdrop = NO;
     }
     
     // Update position
@@ -3121,7 +3134,9 @@ static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b)
     // time and must NOT be recreated per damage event.
 
     if (parts != XCB_NONE) {
+        self.damageSparesBackdrop = (cw.windowId == self.backdropWindow);
         [self addDamage:parts within:bounds];
+        self.damageSparesBackdrop = NO;
     }
 
     // Unconditional, as it always was: the extents produced a region on
@@ -3143,6 +3158,72 @@ static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b)
     // pending, which flushes again after painting.  A synchronous flush
     // here defeated that batching and cost one extra xcb_flush() per
     // damage event instead of one per event burst.
+}
+
+#pragma mark - Backdrop of a dragged window
+
+- (void)noteBackdropStaleWithin:(xcb_rectangle_t)bounds {
+    self.backdropStale = URSRectUnion(self.backdropStale, bounds);
+}
+
+- (void)releaseBackdrop {
+    xcb_connection_t *conn = [self.connection connection];
+    if (self.backdropPicture != XCB_NONE) {
+        xcb_render_free_picture(conn, self.backdropPicture);
+        self.backdropPicture = XCB_NONE;
+    }
+    if (self.backdropPixmap != XCB_NONE) {
+        xcb_free_pixmap(conn, self.backdropPixmap);
+        self.backdropPixmap = XCB_NONE;
+    }
+    self.backdropWindow = XCB_NONE;
+}
+
+- (void)createBackdropForWindow:(xcb_window_t)windowId {
+    xcb_connection_t *conn = [self.connection connection];
+    [self releaseBackdrop];
+    self.backdropPixmap = xcb_generate_id(conn);
+    xcb_create_pixmap(conn, [[[self.connection screens] firstObject] screen]->root_depth,
+                      self.backdropPixmap, self.rootWindow,
+                      self.screenWidth, self.screenHeight);
+    self.backdropPicture = xcb_generate_id(conn);
+    xcb_render_create_picture(conn, self.backdropPicture, self.backdropPixmap,
+                              self.rootFormat, 0, NULL);
+    self.backdropWindow = windowId;
+    self.backdropStale = (xcb_rectangle_t){ 0, 0, self.screenWidth, self.screenHeight };
+}
+
+// Whether everything under the dragged window can be painted once and kept.
+// Not with something under it that is painted anew on every pass.
+- (BOOL)canKeepBackdropIn:(NSArray<URSCompositeWindow *> *)paintList
+               miniatures:(NSDictionary *)miniaturesByDock {
+    if (self.draggedWindow == XCB_NONE || self.paintedPresentation != nil) {
+        return NO;
+    }
+    BOOL somethingBelow = NO;
+    for (URSCompositeWindow *cw in paintList) {
+        if (cw.animating) {
+            return NO;
+        }
+        if (cw.windowId == self.draggedWindow) {
+            return somethingBelow;
+        }
+        if (miniaturesByDock[@(cw.windowId)] != nil) {
+            return NO;
+        }
+        somethingBelow = YES;
+    }
+    return NO;
+}
+
+// The background and all lower windows are drawn: keep that for the next frames.
+- (void)saveBackdropWithin:(xcb_xfixes_region_t)region {
+    xcb_connection_t *conn = [self.connection connection];
+    xcb_xfixes_set_picture_clip_region(conn, self.rootBuffer, XCB_NONE, 0, 0);
+    xcb_xfixes_set_picture_clip_region(conn, self.backdropPicture, region, 0, 0);
+    xcb_render_composite(conn, XCB_RENDER_PICT_OP_SRC, self.rootBuffer, XCB_NONE,
+                         self.backdropPicture, 0, 0, 0, 0, 0, 0,
+                         self.screenWidth, self.screenHeight);
 }
 
 - (void)damageScreen {
@@ -3185,6 +3266,13 @@ static inline xcb_rectangle_t URSRectUnion(xcb_rectangle_t a, xcb_rectangle_t b)
     xcb_xfixes_intersect_region(conn, damage, self.screenRegion, damage);
     xcb_rectangle_t screen = { 0, 0, self.screenWidth, self.screenHeight };
     bounds = URSRectIntersection(bounds, screen);
+
+    // Any damage may come from under the dragged window, unless the caller
+    // knows better: a wrong guess here must cost time and not show old pixels.
+    if (self.backdropWindow != XCB_NONE && !self.damageSparesBackdrop &&
+        bounds.width > 0 && bounds.height > 0) {
+        [self noteBackdropStaleWithin:bounds];
+    }
 
     if (self.allDamage != XCB_NONE) {
         self.allDamageBounds = URSRectUnion(self.allDamageBounds, bounds);
@@ -5053,83 +5141,13 @@ static const double URSProjectiveEdgeMargin = 0.25;
     // OPTIMIZATION: Use cached stacking order, only query tree when dirty
     if (self.stackingOrderDirty || [self.windowStackingOrder count] == 0) {
         [self rebuildStackingOrderCache];
+        [self releaseBackdrop];
+    }
+    if (![self.connection dragState]) {
+        self.draggedWindow = XCB_NONE;
     }
     
     NSUInteger num_windows = [self.windowStackingOrder count];
-
-    // The pass repaints the bounding box of the damage, not just the damage
-    // region: each window below is composited across the box (paintRect), so
-    // the desktop and the windows under it have to be refreshed across the
-    // same box.  A translucent window (an application's menu bar) was
-    // otherwise blended once more over its own pixels of the last pass where
-    // the box reaches past the region, and came out lighter there: closing a
-    // menu (its item plus its menu, an L-shaped damage) left a band of
-    // another shade across the bar.
-    xcb_xfixes_region_t boxRegion = XCB_NONE;
-    if (region != XCB_NONE) {
-        boxRegion = xcb_generate_id(conn);
-        xcb_xfixes_create_region(conn, boxRegion, 1, &bounds);
-        region = boxRegion;
-    }
-
-    // OPTIMIZATION: Clip ALL rendering into rootBuffer to the damage box.
-    // The X server clips every subsequent fill/composite that targets
-    // rootBuffer, so the background fill, window composites and shadow strips
-    // only touch pixels that actually changed.  Undamaged areas of the
-    // persistent rootBuffer keep their previously-painted content, which is
-    // still correct.  The clip is reset to XCB_NONE below, before the buffer
-    // is presented.  Without this, every DAMAGE_NOTIFY caused a full-screen
-    // background refill plus a full repaint of every window.
-    if (region != XCB_NONE) {
-        xcb_xfixes_set_picture_clip_region(conn, self.rootBuffer, region, 0, 0);
-    }
-
-    // Bounding box of the damage region, used to skip windows that cannot
-    // possibly overlap the damage.
-    xcb_rectangle_t damageBBox = {0, 0, self.screenWidth, self.screenHeight};
-    if (region != XCB_NONE) {
-        damageBBox = bounds;
-    }
-
-    // Region of rootBuffer whose pixels are FRESH this cycle: the background
-    // fill erased the damage area, and every window composite below is opaque
-    // and re-covers its window rect.  Semi-transparent shadow strips must only
-    // be composited over fresh pixels - painting them over their own stale
-    // pixels from the previous frame darkens the shadow every cycle ("shadow
-    // drawn multiple times").  As windows are repainted we union their window
-    // rect into this region, so the shadow of a window that overlaps a
-    // repainted lower window is repainted over that window's fresh content.
-    // It starts as the damage box, which the background fill below erases
-    // whole, so shadows in the box corners are painted over fresh pixels.
-    xcb_xfixes_region_t freshRegion = XCB_NONE;
-    if (region != XCB_NONE) {
-        freshRegion = xcb_generate_id(conn);
-        xcb_xfixes_create_region(conn, freshRegion, 0, NULL);
-        // xcb_xfixes_union_region takes (c, source1, source2, destination) -
-        // sources first, destination last.  Copy the damage region into the
-        // freshly-created empty freshRegion.
-        xcb_xfixes_union_region(conn, freshRegion, region, freshRegion);
-    }
-
-    // Fill rootBuffer with the desktop background (image or solid colour)
-    // from Workspace's desktopinfo default.
-    // This ensures areas not covered by any window show the user's chosen
-    // wallpaper instead of undefined/black pixels.
-    if (self.desktopBgPicture != XCB_NONE) {
-        xcb_render_composite(conn, XCB_RENDER_PICT_OP_SRC,
-                             self.desktopBgPicture, XCB_NONE, self.rootBuffer,
-                             0, 0, 0, 0,
-                             0, 0,
-                             self.screenWidth, self.screenHeight);
-    } else {
-        uint16_t r16 = (uint16_t)(self.desktopBgRed * 0xFFFF);
-        uint16_t g16 = (uint16_t)(self.desktopBgGreen * 0xFFFF);
-        uint16_t b16 = (uint16_t)(self.desktopBgBlue * 0xFFFF);
-        xcb_render_color_t bg_color = {r16, g16, b16, 0xFFFF};
-        xcb_rectangle_t bg_rect = {0, 0, self.screenWidth, self.screenHeight};
-        xcb_render_fill_rectangles(conn, XCB_RENDER_PICT_OP_SRC,
-                                   self.rootBuffer, bg_color, 1, &bg_rect);
-    }
 
     // Each root child is looked up once per pass.  Every application keeps
     // unmapped windows at the root, so there are hundreds of them for a
@@ -5201,12 +5219,113 @@ static const double URSProjectiveEdgeMargin = 0.25;
     if ([self.paintedPresentation respondsToSelector:@selector(paintOrderForWindows:)]) {
         paintList = [self paintListInPresentationOrder:paintList];
     }
+
+    // While a window is dragged only that window changes: painting all that
+    // lies under it again for every frame is what a slow GPU has no time for.
+    BOOL keepsBackdrop = region != XCB_NONE &&
+        [self canKeepBackdropIn:paintList miniatures:miniaturesByDock];
+    BOOL backdropIsCurrent = NO;
+    if (!keepsBackdrop) {
+        [self releaseBackdrop];
+    } else {
+        if (self.backdropWindow != self.draggedWindow) {
+            [self createBackdropForWindow:self.draggedWindow];
+        }
+        backdropIsCurrent = self.backdropStale.width == 0;
+        bounds = URSRectUnion(bounds, self.backdropStale);
+        // Cleared here and not once the backdrop is saved: painting a window
+        // can add damage (a new shadow), which the next pass has to repair.
+        self.backdropStale = (xcb_rectangle_t){ 0, 0, 0, 0 };
+    }
+
+    // The pass repaints the bounding box of the damage, not just the damage
+    // region: each window below is composited across the box (paintRect), so
+    // the desktop and the windows under it have to be refreshed across the
+    // same box.  A translucent window (an application's menu bar) was
+    // otherwise blended once more over its own pixels of the last pass where
+    // the box reaches past the region, and came out lighter there: closing a
+    // menu (its item plus its menu, an L-shaped damage) left a band of
+    // another shade across the bar.
+    xcb_xfixes_region_t boxRegion = XCB_NONE;
+    if (region != XCB_NONE) {
+        boxRegion = xcb_generate_id(conn);
+        xcb_xfixes_create_region(conn, boxRegion, 1, &bounds);
+        region = boxRegion;
+    }
+
+    // OPTIMIZATION: Clip ALL rendering into rootBuffer to the damage box.
+    // The X server clips every subsequent fill/composite that targets
+    // rootBuffer, so the background fill, window composites and shadow strips
+    // only touch pixels that actually changed.  Undamaged areas of the
+    // persistent rootBuffer keep their previously-painted content, which is
+    // still correct.  The clip is reset to XCB_NONE below, before the buffer
+    // is presented.  Without this, every DAMAGE_NOTIFY caused a full-screen
+    // background refill plus a full repaint of every window.
+    if (region != XCB_NONE) {
+        xcb_xfixes_set_picture_clip_region(conn, self.rootBuffer, region, 0, 0);
+    }
+
+    // Bounding box of the damage region, used to skip windows that cannot
+    // possibly overlap the damage.
+    xcb_rectangle_t damageBBox = {0, 0, self.screenWidth, self.screenHeight};
+    if (region != XCB_NONE) {
+        damageBBox = bounds;
+    }
+
+    // Region of rootBuffer whose pixels are FRESH this cycle: the background
+    // fill erased the damage area, and every window composite below is opaque
+    // and re-covers its window rect.  Semi-transparent shadow strips must only
+    // be composited over fresh pixels - painting them over their own stale
+    // pixels from the previous frame darkens the shadow every cycle ("shadow
+    // drawn multiple times").  As windows are repainted we union their window
+    // rect into this region, so the shadow of a window that overlaps a
+    // repainted lower window is repainted over that window's fresh content.
+    // It starts as the damage box, which the background fill below erases
+    // whole, so shadows in the box corners are painted over fresh pixels.
+    xcb_xfixes_region_t freshRegion = XCB_NONE;
+    if (region != XCB_NONE) {
+        freshRegion = xcb_generate_id(conn);
+        xcb_xfixes_create_region(conn, freshRegion, 0, NULL);
+        // xcb_xfixes_union_region takes (c, source1, source2, destination) -
+        // sources first, destination last.  Copy the damage region into the
+        // freshly-created empty freshRegion.
+        xcb_xfixes_union_region(conn, freshRegion, region, freshRegion);
+    }
+
+    // Fill rootBuffer with the desktop background (image or solid colour)
+    // from Workspace's desktopinfo default.
+    // This ensures areas not covered by any window show the user's chosen
+    // wallpaper instead of undefined/black pixels.
+    if (backdropIsCurrent) {
+        xcb_render_composite(conn, XCB_RENDER_PICT_OP_SRC,
+                             self.backdropPicture, XCB_NONE, self.rootBuffer,
+                             0, 0, 0, 0,
+                             0, 0,
+                             self.screenWidth, self.screenHeight);
+    } else if (self.desktopBgPicture != XCB_NONE) {
+        xcb_render_composite(conn, XCB_RENDER_PICT_OP_SRC,
+                             self.desktopBgPicture, XCB_NONE, self.rootBuffer,
+                             0, 0, 0, 0,
+                             0, 0,
+                             self.screenWidth, self.screenHeight);
+    } else {
+        uint16_t r16 = (uint16_t)(self.desktopBgRed * 0xFFFF);
+        uint16_t g16 = (uint16_t)(self.desktopBgGreen * 0xFFFF);
+        uint16_t b16 = (uint16_t)(self.desktopBgBlue * 0xFFFF);
+        xcb_render_color_t bg_color = {r16, g16, b16, 0xFFFF};
+        xcb_rectangle_t bg_rect = {0, 0, self.screenWidth, self.screenHeight};
+        xcb_render_fill_rectangles(conn, XCB_RENDER_PICT_OP_SRC,
+                                   self.rootBuffer, bg_color, 1, &bg_rect);
+    }
+
     // Ensure shadow exists before the main loop (paintWindow: skips
     // shadow creation for the Menu.app due to the skip condition).
     if (menuCW) {
         [self ensureShadowForWindow:menuCW];
     }
-    BOOL menuShadowPainted = NO;
+    // The kept backdrop has the shadow of the menu bar in it.
+    BOOL menuShadowPainted = backdropIsCurrent;
+    BOOL underBackdrop = keepsBackdrop;
     BOOL veilPainted = NO;
 
     // Cumulative area whose pixels were refreshed this cycle (damage plus the
@@ -5226,6 +5345,16 @@ static const double URSProjectiveEdgeMargin = 0.25;
     NSArray<URSCompositeWindow *> *miniaturesDue = nil;
     NSUInteger stackIndex = 0;
     for (URSCompositeWindow *cw in paintList) {
+        if (underBackdrop) {
+            if (cw.windowId == self.backdropWindow) {
+                underBackdrop = NO;
+                if (!backdropIsCurrent) {
+                    [self saveBackdropWithin:region];
+                }
+            } else if (backdropIsCurrent) {
+                continue;
+            }
+        }
         // The presentation order only swaps the presented windows among their
         // places, so at each place the stacking's own window is the one to
         // show in place, under whatever is painted there now.
@@ -6971,6 +7100,8 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
         self.screenRegion = XCB_NONE;
     }
 
+    [self releaseBackdrop];
+
     // Recreate the backing pixmap and root buffer at the new size
     if (self.rootPixmap != XCB_NONE) {
         xcb_free_pixmap(conn, self.rootPixmap);
@@ -7120,6 +7251,8 @@ static double URSShapeCoverage(const uint8_t *shape, int width, int height,
             self.gaussianMap = NULL;
         }
         
+        [self releaseBackdrop];
+
         // Free root buffer and picture
         if (self.rootBuffer != XCB_NONE) {
             xcb_render_free_picture(conn, self.rootBuffer);
