@@ -158,6 +158,34 @@ int main(void)
   PASS_EQUAL([URSSourceDirectory sourceRoot], @"/Developer/Library/Sources",
              "the sources root");
 
+  /* An application that carries its sources. */
+  NSString *bundle = [tmp stringByAppendingPathComponent: @"Apps/Blue.app"];
+  NSString *sources = [bundle stringByAppendingPathComponent: @"Resources/Sources"];
+  write_([sources stringByAppendingPathComponent: @"GWBuild.plist"],
+         @"{ MakefilePath = \"Sub/GNUmakefile\"; MakeArgs = (); }");
+  write_([sources stringByAppendingPathComponent: @"Sub/GNUmakefile"], @"APP_NAME = Blue\n");
+  NSString *built = [sources stringByAppendingPathComponent: @"Sub"];
+  PASS_EQUAL([URSSourceDirectory sourceDirectoryInBundleOfExecutable:
+               [bundle stringByAppendingPathComponent: @"linux-x/Blue"]
+                                                     applicationName: @"Blue"],
+             built, "sources of a program in a platform folder, where its makefile is");
+  PASS_EQUAL([URSSourceDirectory sourceDirectoryInBundleOfExecutable:
+               [bundle stringByAppendingPathComponent: @"Blue"]
+                                                     applicationName: @"Blue"],
+             built, "sources of a program directly in its bundle");
+  PASS([URSSourceDirectory sourceDirectoryInBundleOfExecutable:
+         [bundle stringByAppendingPathComponent: @"Resources/Helper"]
+                                               applicationName: @"Helper"] == nil,
+       "another program inside the bundle is not this application");
+  PASS([URSSourceDirectory sourceDirectoryInBundleOfExecutable: @"/usr/bin/Blue"
+                                               applicationName: @"Blue"] == nil,
+       "a program outside a bundle has none");
+  [fm removeItemAtPath: sources error: NULL];
+  PASS([URSSourceDirectory sourceDirectoryInBundleOfExecutable:
+         [bundle stringByAppendingPathComponent: @"Blue"]
+                                               applicationName: @"Blue"] == nil,
+       "a bundle without sources has none");
+
   [fm removeItemAtPath: tmp error: NULL];
   [arp release];
   return 0;

@@ -7,6 +7,7 @@
 #import "URSFlipSideController.h"
 #import "URSFlipSidePlan.h"
 #import "URSFlipSideOrphans.h"
+#import "URSPreviousWindowManager.h"
 #import "URSSourceDirectory.h"
 #import "URSWindowRole.h"
 #import "URSAttachmentRegistry.h"
@@ -146,7 +147,8 @@ static const NSTimeInterval URSFlipSideStartTimeout = 10.0;
         NSString *application = [self applicationOfClient:[self.connection windowForXCBId:parent]];
         if (application != nil) {
             _applications[@(parent)] = application;
-            NSString *directory = [self sourceDirectoryOfApplication:application];
+            NSString *directory = [self sourceDirectoryOfClient:[self.connection windowForXCBId:parent]
+                                                    application:application];
             if (directory != nil) {
                 _directories[@(parent)] = directory;
             }
@@ -316,7 +318,8 @@ static const NSTimeInterval URSFlipSideStartTimeout = 10.0;
         [self.registry windowOfParent:parent] != XCB_NONE || _helpers[key] != nil) {
         return YES;
     }
-    return [self sourceDirectoryOfApplication:[self applicationOfClient:client]] != nil;
+    return [self sourceDirectoryOfClient:client
+                             application:[self applicationOfClient:client]] != nil;
 }
 
 - (void)flipFrame:(XCBFrame *)frame
@@ -362,7 +365,7 @@ static const NSTimeInterval URSFlipSideStartTimeout = 10.0;
         break;
     case URSFlipSideActionLookUpSourceDirectory: {
         NSString *application = [self applicationOfClient:client];
-        NSString *directory = [self sourceDirectoryOfApplication:application];
+        NSString *directory = [self sourceDirectoryOfClient:client application:application];
         if (directory == nil) {
             // The menu does not offer the item then; nothing turns for a
             // caller that asks anyway.
@@ -386,10 +389,21 @@ static const NSTimeInterval URSFlipSideStartTimeout = 10.0;
     return [[client windowClass] firstObject];
 }
 
-- (NSString *)sourceDirectoryOfApplication:(NSString *)application
+// The sources the running program carries come first: they are what it was
+// built from, while a checkout may have moved on.
+- (NSString *)sourceDirectoryOfClient:(XCBWindow *)client
+                          application:(NSString *)application
 {
     if (application == nil) {
         return nil;
+    }
+    if ([client updatePid]) {
+        NSString *carried = [URSSourceDirectory
+            sourceDirectoryInBundleOfExecutable:URSExecutablePathForProcess((pid_t)[client pid])
+                                applicationName:application];
+        if (carried != nil) {
+            return carried;
+        }
     }
     return [URSSourceDirectory sourceDirectoryForApplicationName:application];
 }
@@ -746,7 +760,7 @@ static const NSTimeInterval URSFlipSideStartTimeout = 10.0;
     if (![_orphans hasOrphansOfApplication:application]) {
         return;
     }
-    NSString *directory = [self sourceDirectoryOfApplication:application];
+    NSString *directory = [self sourceDirectoryOfClient:client application:application];
     URSFlipSideOrphan *orphan = [_orphans oldestOrphanOfApplication:application directory:directory];
     if (orphan != nil) {
         [self returnOrphan:orphan toParent:parent application:application directory:directory];

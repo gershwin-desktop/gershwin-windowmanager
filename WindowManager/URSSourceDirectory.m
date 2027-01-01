@@ -161,6 +161,31 @@ static NSUInteger walkCount = 0;
   return entry;
 }
 
++ (NSString *)sourceDirectoryInBundleOfExecutable:(NSString *)executable
+                                  applicationName:(NSString *)name
+{
+  if (![[executable lastPathComponent] isEqualToString: name]) {
+    return nil;
+  }
+  NSString *bundle = [executable stringByDeletingLastPathComponent];
+  if (![[bundle pathExtension] isEqualToString: @"app"]) {
+    bundle = [bundle stringByDeletingLastPathComponent];
+  }
+  if (![[bundle lastPathComponent] isEqualToString:
+         [name stringByAppendingPathExtension: @"app"]]) {
+    return nil;
+  }
+  NSString *sources = [bundle stringByAppendingPathComponent: @"Resources/Sources"];
+  NSDictionary *recipe = [NSDictionary dictionaryWithContentsOfFile:
+                           [sources stringByAppendingPathComponent: @"GWBuild.plist"]];
+  NSString *makefile = [recipe objectForKey: @"MakefilePath"];
+  if (makefile == nil) {
+    return nil;
+  }
+  // Where the makefile is, is where the work on the application is done.
+  return [[sources stringByAppendingPathComponent: makefile] stringByDeletingLastPathComponent];
+}
+
 + (NSString *)sourceDirectoryForApplicationName:(NSString *)name
                                      sourceRoot:(NSString *)root
 {

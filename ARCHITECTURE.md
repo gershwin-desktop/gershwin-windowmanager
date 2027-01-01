@@ -169,7 +169,9 @@ GNUstep/XCB rendering. No window management policy — only mechanism.
 decides with `URSFlipSidePlan` whether the window turns to its plain back, to
 its flip side, or first starts one: `Terminal.app/Terminal -FlipSideDirectory
 <dir> -FlipSideParent <client xid>` from the System domain, in the directory
-`URSSourceDirectory` finds for the client's application (its WM_CLASS class,
+`URSSourceDirectory` finds: the `Resources/Sources` of the bundle the
+client's process (`_NET_WM_PID`) runs from, else that of the client's
+application (its WM_CLASS class,
 the `APP_NAME` of the GNUmakefile under `/Developer/Library/Sources`,
 subdirectories included, indexed in one walk). The terminal marks its window with `WM_WINDOW_ROLE`
 `flipside` and `WM_TRANSIENT_FOR` = the client, but only after asking for the

@@ -26,6 +26,13 @@
                                      sourceRoot:(NSString *)root;
 + (NSString *)sourceDirectoryForApplicationName:(NSString *)name;
 
+// The sources an application carries in its bundle (Resources/Sources), for
+// the program at executable, which is in the bundle or in a platform folder
+// of it.  Nil when it is not the program of that application's bundle (a
+// helper the application starts is another one) or carries none.
++ (NSString *)sourceDirectoryInBundleOfExecutable:(NSString *)executable
+                                  applicationName:(NSString *)name;
+
 // How long a name that is not in the index is trusted to be missing before
 // the root is walked again, so that an application checked out while the
 // window manager runs is found without a restart, yet a name that does not
